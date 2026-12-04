@@ -24,16 +24,33 @@ object PageHost {
 
     /**
      * Where pages are added: the frame holding the tab content, set by
-     * [MainUiLauncher][com.elitedarkkaiser.redmagic.MainUiLauncher]. Weak, because it holds a
-     * View -- an Activity on its way out must not be kept alive by this.
+     * [MainUiLauncher][com.elitedarkkaiser.redmagic.MainUiLauncher].
+     *
+     * Keyed weakly, here and in the maps below, but that alone lets nothing go: what is kept for
+     * an Activity (its views, and callbacks that close over it) points straight back at it, and a
+     * key its own value still reaches is never cleared. [detach] is what drops an Activity.
      */
     private val hosts = WeakHashMap<Activity, ViewGroup>()
     private val stacks = WeakHashMap<Activity, MutableList<Entry>>()
     private val backCallbacks = WeakHashMap<Activity, OnBackPressedCallback>()
     private val listeners = WeakHashMap<Activity, (String?) -> Unit>()
+    private val scrollListeners = WeakHashMap<Activity, (Int, Int) -> Unit>()
 
     fun attach(activity: Activity, host: ViewGroup) {
         hosts[activity] = host
+    }
+
+    /**
+     * Forgets [activity]: its host, its pages and everything listening on its behalf. For the
+     * Activity's onDestroy -- without it each closed Activity, and every view it had, stays in
+     * memory for as long as the app's process does.
+     */
+    fun detach(activity: Activity) {
+        hosts.remove(activity)
+        stacks.remove(activity)
+        backCallbacks.remove(activity)?.remove()
+        listeners.remove(activity)
+        scrollListeners.remove(activity)
     }
 
     /**
@@ -48,6 +65,15 @@ object PageHost {
         listener(topTitle(activity))
     }
 
+    /**
+     * Told each time the open page's content moves: by how much, in px and positive for scrolling
+     * down, and how far it then is from its top. The bottom bar folds out of the way on this, the
+     * same as it does on the tabs' own scrolling.
+     */
+    fun onPageScrolled(activity: Activity, listener: (deltaPx: Int, scrollY: Int) -> Unit) {
+        scrollListeners[activity] = listener
+    }
+
     /** Backs out of the open page, for the bar's own back control. */
     fun popTop(activity: Activity) {
         val top = stacks[activity]?.lastOrNull() ?: return
@@ -60,10 +86,25 @@ object PageHost {
         listeners[activity]?.invoke(topTitle(activity))
     }
 
-    fun push(activity: Activity, content: View, cancelable: Boolean): Panel {
+    fun push(activity: Activity, content: View, cancelable: Boolean): Panel =
+        show(activity, content, cancelable, replacing = null)!!
+
+    /**
+     * Swaps [old]'s page for a fresh one built from [content], in the same place in the stack and
+     * without the open animation or sound. For a page whose own controls changed the theme: its
+     * views were drawn with the old colours, and rebuilding it is the only way to repaint them.
+     * Null, with nothing done, when [old] is no longer open.
+     */
+    fun replace(activity: Activity, old: Panel, content: View): Panel? =
+        show(activity, content, old.cancelable, replacing = old)
+
+    private fun show(activity: Activity, content: View, cancelable: Boolean, replacing: Panel?): Panel? {
         val host = hosts[activity]
             ?: activity.findViewById(android.R.id.content)
             ?: throw IllegalStateException("No host to put a page in")
+        val replaceAt = replacing?.let { old ->
+            stacks[activity]?.indexOfFirst { it.panel === old }?.takeIf { it >= 0 } ?: return null
+        }
 
         val m3 = M3(activity)
         val page = FrameLayout(activity).apply {
@@ -142,6 +183,7 @@ object PageHost {
         val scroller = underBar ?: pageContent.takeIf { fills }
         (appBar.layoutParams as CoordinatorLayout.LayoutParams).behavior =
             FitAwareAppBarBehavior { contentFits(column, appBar, pageContent, scroller) }
+        trackScroll(activity, appBar, scroller)
         // Last known inset values, read by [recompute] whichever of the two things below calls it:
         // a fresh window inset (rotation, IME) or the action row's own first real measurement.
         // Neither is known at push() time, so both start at zero and correct once the real numbers
@@ -203,10 +245,20 @@ object PageHost {
         }
 
         val stack = stacks.getOrPut(activity) { mutableListOf() }
-        // What this page stands in front of: the page below it, or -- for the first -- the tabs.
-        cover(host, stack.lastOrNull()?.view, hidden = true)
-
-        host.addView(page)
+        if (replaceAt != null) {
+            // Where the old page was, shown or covered as it was, and nothing else moves.
+            val old = stack[replaceAt]
+            val at = host.indexOfChild(old.view)
+            page.visibility = old.view.visibility
+            old.panel.discard()
+            host.removeView(old.view)
+            if (at >= 0) host.addView(page, at) else host.addView(page)
+            stack[replaceAt] = Entry(panel, page, title)
+        } else {
+            // What this page stands in front of: the page below it, or -- for the first -- the tabs.
+            cover(host, stack.lastOrNull()?.view, hidden = true)
+            host.addView(page)
+        }
         // The window handed its insets out long before this page existed, and a view added
         // afterwards is not sent them again unless it asks -- without this the page never learnt
         // how tall the navigation bar is and kept only the back bar's clearance, leaving its
@@ -219,13 +271,55 @@ object PageHost {
         }
         recompute()
         ViewCompat.requestApplyInsets(page)
+        if (replaceAt != null) {
+            notify(activity)
+            return panel
+        }
         enter(page)
+        UiSounds.play(activity, UiSounds.Sound.PAGE_OPEN)
 
         stack.add(Entry(panel, page, title))
         installBackCallback(activity)
         backCallbacks[activity]?.isEnabled = true
         notify(activity)
         return panel
+    }
+
+    /**
+     * Reports the page's scrolling to [onPageScrolled]'s listener.
+     *
+     * A page moves in two parts. First its title scrolls off, which is the app bar's doing and
+     * leaves the scroller where it was; only then does the scroller itself move. Both are the
+     * page scrolling, so the two are added into one distance from the top.
+     */
+    private fun trackScroll(activity: Activity, appBar: AppBarLayout, scroller: View?) {
+        var titleGone = 0
+        var last = 0
+        fun report() {
+            val now = titleGone + (scroller?.let { scrolledBy(it) } ?: 0)
+            val delta = now - last
+            if (delta == 0) return
+            last = now
+            scrollListeners[activity]?.invoke(delta, now)
+        }
+        appBar.addOnOffsetChangedListener(AppBarLayout.OnOffsetChangedListener { _, offset ->
+            titleGone = -offset
+            report()
+        })
+        // The values a list passes here are placeholders, which is why they are not used: where
+        // the scroller has got to is read from the scroller.
+        scroller?.setOnScrollChangeListener { _, _, _, _, _ -> report() }
+    }
+
+    /** How far [scroller] is from its top, in px. */
+    private fun scrolledBy(scroller: View): Int = when (scroller) {
+        // A list does not scroll its own canvas, it moves its rows, so this is worked out from
+        // the first row showing. Exact while the rows are all one height.
+        is android.widget.AbsListView -> scroller.getChildAt(0)?.let { first ->
+            val divider = (scroller as? android.widget.ListView)?.dividerHeight ?: 0
+            scroller.firstVisiblePosition * (first.height + divider) - first.top + scroller.paddingTop
+        } ?: 0
+        else -> scroller.scrollY
     }
 
     /** Takes a panel's trailing row of buttons out of it, if it has one. */
@@ -257,7 +351,11 @@ object PageHost {
     private fun remove(activity: Activity, view: View) {
         val host = view.parent as? ViewGroup
         val stack = stacks[activity]
-        stack?.removeAll { it.view === view }
+        // Only a page that was still open makes a sound, so a second dismiss of the same one
+        // stays quiet.
+        if (stack?.removeAll { it.view === view } == true && !activity.isFinishing) {
+            UiSounds.play(activity, UiSounds.Sound.TAB)
+        }
         // Uncovered before the animation rather than after it, so what the page slides off is
         // already there rather than appearing once it has gone.
         if (host != null) {

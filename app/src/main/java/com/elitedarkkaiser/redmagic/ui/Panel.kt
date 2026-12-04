@@ -22,6 +22,9 @@ class Panel internal constructor(
 
     val isShowing: Boolean get() = !gone
 
+    /** Gone without closing: its page was swapped for a new one in place (see PageHost.replace). */
+    internal fun discard() { gone = true }
+
     private fun close(cancelled: Boolean) {
         if (gone) return
         gone = true

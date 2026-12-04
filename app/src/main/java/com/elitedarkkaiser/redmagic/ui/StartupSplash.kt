@@ -12,8 +12,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
-import android.os.Build
-import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -211,10 +209,7 @@ object StartupSplash {
         private fun tick() {
             if (!hapticDone && t >= SPIN_END) {
                 hapticDone = true
-                performHapticFeedback(
-                    if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM
-                    else HapticFeedbackConstants.CONTEXT_CLICK
-                )
+                UiHaptics.perform(this, UiHaptics.Kind.CONFIRM)
             }
             app?.let {
                 val s = 0.92f + 0.08f * spring(seg(t, EXIT_START + 40f, EXIT_END + 200f))

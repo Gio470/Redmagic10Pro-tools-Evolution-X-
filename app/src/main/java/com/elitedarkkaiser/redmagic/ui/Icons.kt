@@ -159,4 +159,15 @@ object Icons {
     /** `broom` */ const val BROOM = "\uf51a"
     /** `triangle-exclamation` */ const val WARNING = "\uf071"
     /** `charging-station` */ const val CHARGE_STATION = "\uf5e7"
+
+    // ---- Notification and first-run guide ------------------------------------------------------
+
+    /** `bell` */ const val NOTIFICATION = "\uf0f3"
+    /** `hashtag` -- root, after the prompt a root shell shows. */ const val ROOT = "\uf292"
+    /** `chart-simple` -- usage access. */ const val USAGE = "\ue473"
+    /** `window-restore` -- drawing over other apps. */ const val OVERLAY = "\uf2d2"
+    /** `universal-access` */ const val ACCESSIBILITY = "\uf29a"
+    /** `scale-balanced` */ const val DISCLAIMER = "\uf24e"
+    /** `circle-check` */ const val DONE = "\uf058"
+    /** `book-open` */ const val GUIDE = "\uf518"
 }

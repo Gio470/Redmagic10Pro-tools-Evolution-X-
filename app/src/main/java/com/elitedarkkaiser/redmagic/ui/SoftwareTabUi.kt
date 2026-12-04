@@ -12,14 +12,16 @@ object SoftwareTabUi {
             shape = CardShape.FLOWER)
         "Display density" -> item.copy(group = "Display", order = 1, wide = true,
             shape = CardShape.COOKIE_9, status = { "${activity.resources.configuration.densityDpi} dpi" })
-        "Performance mods" -> item.copy(group = "Optimization", order = 10, wide = true,
+        // Under "Maintenance": the card took the name its group had, and a label over a card
+        // of the same name reads as a mistake.
+        "Optimization" -> item.copy(group = "Maintenance", order = 10, wide = true,
             shape = CardShape.SOFT_BURST, tertiary = true, extra = { perfExtra(it) })
         else -> item.copy(group = "System", order = 20, shape = CardShape.PENTAGON, tertiary = true)
     }
 
     private fun additional(activity: Activity): List<IconifyGrid.Item> = (listOf(
         SectionPages.item(activity, SectionPages.entry(DisplayDensityUi.card(activity))),
-        IconifyGrid.Item("Performance mods", "Cache Cleaner and GMS Optimizer", Icons.PERF) {
+        IconifyGrid.Item("Optimization", "Cache Cleaner and GMS Optimizer", Icons.PERF) {
             PerfTweaksUi.show(activity)
         }
     ) + DevicePartsUi.softwareCards(activity)).map { decorate(activity, it) }

@@ -31,7 +31,8 @@ internal object MainUiLauncher {
          *  HorizontalFloatingToolbarAsScaffoldFabSample's floatingToolbarVerticalNestedScroll
          *  does -- fired for whichever tab happens to be showing, since they all scroll inside
          *  this same NestedScrollView. */
-        onScrollDelta: (Int) -> Unit
+        /** How far the content moved, and where it is now. */
+        onScrollDelta: (Int, Int) -> Unit
     ): Result {
         // The content root is handed to the Compose glass host, which draws it full-bleed and
         // floats the bar over it — the bar can only refract content recorded inside its own
@@ -79,7 +80,7 @@ internal object MainUiLauncher {
             addView(contentFrame)
             setOnScrollChangeListener(
                 NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-                    onScrollDelta(scrollY - oldScrollY)
+                    onScrollDelta(scrollY - oldScrollY, scrollY)
                 }
             )
         }

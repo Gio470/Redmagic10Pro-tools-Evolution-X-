@@ -41,13 +41,18 @@ The app writes to hardware nodes as root and is tested on one phone, the RedMagi
 
 - **Ambient display**: tap to show, lift to show, and an always-on display schedule.
 - **Display density**: change screen density; reverts unless you confirm.
-- **Performance mods**: Cache Cleaner and GMS Optimizer.
+- **Optimization**: Cache Cleaner and GMS Optimizer.
+
+### Notification
+
+- **Quick controls**: fan, performance mode and charge separation from the notification shade.
 
 ### Settings
 
 Theme, dynamic or custom colour, pure black, motion, edge blur, docked or floating navigation bar,
-the liquid-glass bar and its playground, card blur, connected cards, coloured cards, background
-animations, °C/°F, diagnostics and refresh intervals.
+the liquid-glass bar with Dynamic tint and its playground, card blur, connected cards, coloured
+cards, background animations, interface sounds in eight styles, touch vibration, °C/°F,
+diagnostics, refresh intervals, the setup guide and an About page with credits.
 
 ## Credits
 
@@ -60,3 +65,11 @@ animations, °C/°F, diagnostics and refresh intervals.
 - **[khanhnguyen9872/NubiaToolkit](https://github.com/khanhnguyen9872/NubiaToolkit)**: hardware node reference.
 - **[MorpheApp/morphe-manager](https://github.com/MorpheApp/morphe-manager) · [alesimula/Murine-launcher](https://github.com/alesimula/Murine-launcher) · [NPatch](https://github.com/7723mod/NPatch)**: UI patterns, background animations and the glass bottom bar.
 - **[Font Awesome Free](https://github.com/FortAwesome/Font-Awesome)**: icons (CC BY 4.0, font SIL OFL 1.1; licence ships in the APK).
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+GNU General Public License v3.0. See [LICENSE](LICENSE).

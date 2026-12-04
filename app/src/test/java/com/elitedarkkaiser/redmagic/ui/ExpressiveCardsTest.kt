@@ -58,13 +58,13 @@ class ExpressiveCardsTest {
         LiveHardware.update(4200, "41°C", 3, true)
 
         val titles = listOf("Fan", "Magic Key", "Triggers", "Haptics", "Display density", "Game Mode",
-            "Call lighting", "Charging", "Fan LED", "Logo LED", "Performance mods", "Performance mode", "Ambient display", "Charge separation", "Game trigger mapping", "Something new")
+            "Call lighting", "Charging", "Fan LED", "Logo LED", "Optimization", "Performance mode", "Ambient display", "Charge separation", "Game trigger mapping", "Something new")
         val toggles = titles.associateWith { Toggle(it.length % 2 == 0) }
         var opened = 0
         val items = titles.map { title ->
             val item = IconifyGrid.Item(title, "Supporting line", Icons.FAN,
                 toggles.getValue(title).master) { opened++ }
-            if (title in setOf("Ambient display", "Display density", "Performance mods")) {
+            if (title in setOf("Ambient display", "Display density", "Optimization")) {
                 SoftwareTabUi.decorate(activity, item)
             } else HardwareCards.decorate(activity, item)
         }

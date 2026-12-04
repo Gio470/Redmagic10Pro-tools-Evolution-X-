@@ -52,9 +52,7 @@ object CoolingTabUi {
         val setCurveControlsEnabled: (Boolean) -> Unit,
         /** Grays out everything the master fan switch governs — level slider and fan curve —
          *  without touching the switch itself. */
-        val applyFanEnabledState: (Boolean) -> Unit,
-        val smartPumpStatusView: TextView,
-        val smartPumpSpeedView: TextView
+        val applyFanEnabledState: (Boolean) -> Unit
     )
 
     data class Result(
@@ -115,7 +113,12 @@ object CoolingTabUi {
             pendingFanWrite?.let { fanWriteHandler.removeCallbacks(it) }
             val write = Runnable {
                 Thread {
-                    HardwareController.setFanLevel(level)
+                    val ok = HardwareController.setFanLevel(level)
+                    // Only for the write where the finger lifted: the debounced ones during a
+                    // drag would otherwise stack a toast per step for one failure.
+                    if (!ok && thenRefresh) {
+                        UiToast.error(context, "Couldn't set the fan speed. Check root access.")
+                    }
                     if (thenRefresh) {
                         // After the write, never beside it: a status pass that overtakes it reads
                         // the old level and -- since it syncs the slider now -- snaps the thumb
@@ -197,6 +200,11 @@ object CoolingTabUi {
             // rather than race it, same as the fan switch.
             Thread {
                 val level = HardwareController.applyFanCurve(curve)
+                // applyFanCurve gives up before writing anything when it cannot read the
+                // temperature, and the status line above already says "applied".
+                if (level == null) {
+                    UiToast.error(context, "Couldn't read the temperature to apply $label")
+                }
                 context.mainLooper.let { looper ->
                     android.os.Handler(looper).post {
                         if (level != null) fanSeek.value = level.toFloat()
@@ -274,7 +282,10 @@ object CoolingTabUi {
                 // tap on the switch itself -- left synchronous, the switch's own toggle animation
                 // stalled until the round trip landed.
                 Thread {
-                    HardwareController.enableFan(checked)
+                    if (!HardwareController.enableFan(checked)) {
+                        UiToast.error(context,
+                            "Couldn't turn the fan ${if (checked) "on" else "off"}. Check root access.")
+                    }
                     deps.refreshStatus()
                 }.start()
             }
@@ -328,8 +339,7 @@ object CoolingTabUi {
         // whole Fan curve card, since neither does anything with the fan off. Auto mode is
         // stood down rather than merely hidden when the fan is switched off — otherwise its
         // background service would keep re-enabling the fan on its own temperature-driven
-        // schedule, silently undoing the switch (the same reason the Pump section's own power
-        // switch below also turns off auto pump rather than leaving it running underneath).
+        // schedule, silently undoing the switch.
         applyFanEnabledState = { fanOn ->
             if (M3.MasterSwitch.find(fanCard) != null) fanCard.setExpanded(fanOn, animate = fanSectionBuilt)
             setCurveControlsEnabled(fanOn && !deps.getAutoFanCurveEnabled())
@@ -338,95 +348,8 @@ object CoolingTabUi {
         applyFanEnabledState(deps.getFanPowerEnabled())
         fanSectionBuilt = true
 
-        // ---- Pump: built for state continuity, not shown — RM 10 Pro has no liquid pump ----
-        lateinit var smartPumpStatusView: TextView
-        lateinit var smartPumpSpeedView: TextView
-
-        m3.section("Pump").apply {
-
-            lateinit var pumpPowerSwitch: MaterialSwitch
-            lateinit var autoPumpSwitch: MaterialSwitch
-
-            fun manualSpeedLabel(): String =
-                deps.getPumpProfile().replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-
-            fun manualSpeedValue(): Int = when (deps.getPumpProfile().lowercase()) {
-                "slow" -> 40
-                "medium" -> 60
-                "quick" -> 80
-                "experimental" -> 90
-                else -> 80
-            }
-
-            fun refreshPumpStatus() {
-                if (deps.getAutoPumpEnabled()) {
-                    val status = deps.buildAutoPumpStatusText()
-                    smartPumpStatusView.text = status.first
-                    smartPumpSpeedView.text = status.second
-                } else {
-                    smartPumpStatusView.text = if (deps.getPumpEnabled()) {
-                        "Manual · ${manualSpeedLabel()}"
-                    } else {
-                        "Off"
-                    }
-                    smartPumpSpeedView.text = if (deps.getPumpEnabled()) {
-                        "Speed ${manualSpeedValue()} · Freq 4"
-                    } else {
-                        "Speed 0 · Freq 0"
-                    }
-                }
-            }
-
-            pumpPowerSwitch = MaterialSwitch(context).apply {
-                isChecked = deps.getPumpEnabled()
-                setOnCheckedChangeListener { _, checked ->
-                    deps.setPumpEnabled(checked)
-                    deps.savePumpState()
-                    if (checked) {
-                        HardwareController.setPumpProfile(deps.getPumpProfile())
-                    } else {
-                        deps.setAutoPumpEnabled(false)
-                        deps.saveAutoPumpState()
-                        deps.stopAutoPumpService()
-                        HardwareController.enablePump(false)
-                    }
-                    autoPumpSwitch.isChecked = deps.getAutoPumpEnabled()
-                    deps.refreshStatus()
-                    refreshPumpStatus()
-                    deps.refreshSmartPumpStatusViews()
-                }
-            }
-
-            autoPumpSwitch = MaterialSwitch(context).apply {
-                isChecked = deps.getAutoPumpEnabled()
-                setOnCheckedChangeListener { _, checked ->
-                    deps.setAutoPumpEnabled(checked)
-                    deps.saveAutoPumpState()
-                    if (checked) {
-                        deps.setPumpEnabled(true)
-                        deps.savePumpState()
-                        HardwareController.setPumpProfile(deps.getPumpProfile())
-                        deps.startAutoPumpService()
-                    } else {
-                        deps.stopAutoPumpService()
-                    }
-                    pumpPowerSwitch.isChecked = deps.getPumpEnabled()
-                    pumpPowerSwitch.isEnabled = !checked
-                    refreshPumpStatus()
-                    deps.refreshSmartPumpStatusViews()
-                }
-            }
-
-            smartPumpStatusView = TextView(context)
-            smartPumpSpeedView = TextView(context)
-            pumpPowerSwitch.isEnabled = !deps.getAutoPumpEnabled()
-            refreshPumpStatus()
-        }
-
         fanCard.addView(DevicePartsUi.fanOptions(context, fanPowerSwitch))
         container.addView(fanCard)
-        // Pump card intentionally not attached: RM 10 Pro has no liquid cooling pump. Built above
-        // purely so smartPumpStatusView/smartPumpSpeedView stay valid for the shared status refresh.
 
         // Join each run of rows into one connected block.
 
@@ -468,9 +391,7 @@ object CoolingTabUi {
                 },
                 refreshCurveSelection = ::refreshCurveSelection,
                 setCurveControlsEnabled = ::setCurveControlsEnabled,
-                applyFanEnabledState = applyFanEnabledState,
-                smartPumpStatusView = smartPumpStatusView,
-                smartPumpSpeedView = smartPumpSpeedView
+                applyFanEnabledState = applyFanEnabledState
             )
         )
     }

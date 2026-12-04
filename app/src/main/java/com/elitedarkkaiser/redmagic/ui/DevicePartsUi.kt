@@ -1,9 +1,7 @@
 package com.elitedarkkaiser.redmagic.ui
 
 import android.app.Activity
-import android.app.TimePickerDialog
 import android.content.Context
-import android.text.format.DateFormat
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -12,7 +10,6 @@ import android.widget.TextView
 import com.elitedarkkaiser.redmagic.parts.*
 import com.elitedarkkaiser.redmagic.showGamePickerDialogUI
 import com.google.android.material.materialswitch.MaterialSwitch
-import java.util.Calendar
 
 internal object DevicePartsUi {
     fun hardwareCards(activity: Activity) = listOf(
@@ -75,12 +72,13 @@ internal object DevicePartsUi {
             setPadding(0, m3.dp(M3.Space.md), 0, 0)
         }
         fun describe(profile: PerformanceProfile) { detail.text = profile.detail }
+        val picker = ChoiceGroup(activity, PerformanceProfile.entries.map { Choice(it.label, it, icons[it]) },
+            PartsPrefs.profile(activity), ChoiceGroup.Style.SHAPES) { profile ->
+            PartsPrefs.set(activity, PartsPrefs.PROFILE, profile.key)
+            describe(profile)
+        }
         content.addView(m3.block("Profile", Icons.CONFIGURE).apply {
-            addView(ChoiceGroup(activity, PerformanceProfile.entries.map { Choice(it.label, it, icons[it]) },
-                PartsPrefs.profile(activity), ChoiceGroup.Style.SHAPES) { profile ->
-                PartsPrefs.set(activity, PartsPrefs.PROFILE, profile.key)
-                describe(profile)
-            }.view)
+            addView(picker.view)
             addView(detail)
         })
         describe(PartsPrefs.profile(activity))
@@ -89,7 +87,12 @@ internal object DevicePartsUi {
             Icons.TEMPERATURE))
         content.addView(pageNote(activity, "If Magic Key is set to Performance mode, the profile applies only while the slider is on.",
             Icons.MAGIC_KEY))
-        live(content) { hero.set(PartsRuntime.performance, statusDetail(), readings()) }
+        live(content) {
+            hero.set(PartsRuntime.performance, statusDetail(), readings())
+            // Changed from the quick controls notification while this page was open.
+            val saved = PartsPrefs.profile(activity)
+            if (picker.value != saved) { picker.value = saved; describe(saved) }
+        }
         show(activity, "Performance mode", content)
     }
 
@@ -112,16 +115,11 @@ internal object DevicePartsUi {
         }
         section = m3.sectionWithSwitch("Always-on schedule", scheduleSwitch, Icons.CLOCK,
             "Turn always-on display off overnight")
-        val times = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, m3.dp(M3.Space.sm), 0, 0)
-        }
-        listOf(PartsPrefs.START to "Off from", PartsPrefs.END to "Back on at").forEachIndexed { index, (key, label) ->
-            times.addView(timeTile(activity, m3, key, label), LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (index > 0) marginStart = m3.dp(M3.Space.sm) })
-        }
-        section.addView(times)
-        section.addView(pageNote(activity, "Equal times leave always-on display alone. The schedule only turns it back on if the schedule turned it off."))
+        // The hours as a card that says what they come to, with the day drawn under it. See
+        // ScheduleCard; the two times on it open the app's own clock (TimeSheet).
+        val schedule = ScheduleCard(activity)
+        section.addView(schedule)
+        section.addView(pageNote(activity, "The schedule only turns always-on display back on if the schedule turned it off."))
         section.setExpanded(scheduleSwitch.isChecked, animate = false)
         content.addView(section)
         live(content) {
@@ -131,44 +129,11 @@ internal object DevicePartsUi {
             hero.set(PartsRuntime.ambient,
                 if (paused) "Always-on display paused by the schedule"
                 else if (on.isEmpty()) "Nothing turned on" else "On: $on")
+            // For the mark for now, and for what is left of the off hours. Free when the minute
+            // has not changed.
+            schedule.refresh()
         }
         show(activity, "Ambient display", content)
-    }
-
-    /** A large tappable time, for the schedule's two ends. */
-    private fun timeTile(activity: Activity, m3: M3, key: String, label: String): View {
-        val time = TextView(activity).apply {
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 30f)
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF, 800, false)
-            setTextColor(m3.onSurface)
-        }
-        fun refresh() {
-            val minutes = PartsPrefs.minutes(activity, key)
-            val calendar = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, minutes / 60); set(Calendar.MINUTE, minutes % 60)
-            }
-            time.text = DateFormat.getTimeFormat(activity).format(calendar.time)
-        }
-        refresh()
-        return LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            background = m3.filled(m3.wellSurface, 20, m3.onSurface, card = true)
-            setPadding(m3.dp(16), m3.dp(14), m3.dp(16), m3.dp(14))
-            addView(TextView(activity).apply {
-                text = label
-                m3.styleText(this, M3.Type.labelLarge, m3.onSurfaceVariant)
-            })
-            addView(time)
-            isClickable = true
-            contentDescription = label
-            m3.springPress(this)
-            setOnClickListener {
-                val minutes = PartsPrefs.minutes(activity, key)
-                TimePickerDialog(activity, { _, hour, minute ->
-                    PartsPrefs.set(activity, key, hour * 60 + minute); refresh()
-                }, minutes / 60, minutes % 60, DateFormat.is24HourFormat(activity)).show()
-            }
-        }
     }
 
     fun separation(activity: Activity) {
@@ -187,12 +152,13 @@ internal object DevicePartsUi {
         fun describe(mode: SeparationMode) {
             detail.text = if (mode == SeparationMode.OFF) "The battery charges as usual." else mode.label
         }
+        val picker = ChoiceGroup(activity, SeparationMode.entries.map { Choice(short.getValue(it), it, icons[it]) },
+            PartsPrefs.separation(activity)) { mode ->
+            PartsPrefs.set(activity, PartsPrefs.SEPARATION, mode.key)
+            describe(mode)
+        }
         content.addView(m3.block("Bypass the battery", Icons.BATTERY).apply {
-            addView(ChoiceGroup(activity, SeparationMode.entries.map { Choice(short.getValue(it), it, icons[it]) },
-                PartsPrefs.separation(activity)) { mode ->
-                PartsPrefs.set(activity, PartsPrefs.SEPARATION, mode.key)
-                describe(mode)
-            }.view)
+            addView(picker.view)
             addView(detail)
         })
         describe(PartsPrefs.separation(activity))
@@ -203,6 +169,9 @@ internal object DevicePartsUi {
         live(content) {
             val parts = PartsRuntime.charge.split(" · ")
             hero.set(parts.first(), statusDetail(), parts.drop(1) + readings().drop(1))
+            // Changed from the quick controls notification while this page was open.
+            val saved = PartsPrefs.separation(activity)
+            if (picker.value != saved) { picker.value = saved; describe(saved) }
         }
         show(activity, "Charge separation", content)
     }

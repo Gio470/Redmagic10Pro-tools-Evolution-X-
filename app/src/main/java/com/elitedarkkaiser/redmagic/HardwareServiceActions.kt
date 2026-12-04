@@ -25,14 +25,6 @@ object HardwareServiceActions {
         context.stopService(Intent(context, FanLedService::class.java))
     }
 
-    fun startAutoPump(context: Context) {
-        startForegroundCapableService(context, Intent(context, AutoPumpService::class.java))
-    }
-
-    fun stopAutoPump(context: Context) {
-        context.stopService(Intent(context, AutoPumpService::class.java))
-    }
-
     fun startTriggers(context: Context) {
         context.startService(Intent(context, TriggerRootService::class.java))
     }

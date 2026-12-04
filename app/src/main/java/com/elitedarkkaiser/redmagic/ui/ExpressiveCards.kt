@@ -400,7 +400,8 @@ class ExpressiveCard(
             if (wide) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT))
 
         surface.setOnClickListener {
-            performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+            UiHaptics.perform(it, UiHaptics.Kind.TAP)
+            UiSounds.play(context, UiSounds.Sound.CLICK)
             item.onClick?.invoke()
         }
         MotionPrefs.bindScalePress(surface, target = this, baseScale = PRESSED_SCALE,

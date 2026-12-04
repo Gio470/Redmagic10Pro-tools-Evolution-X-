@@ -26,17 +26,9 @@ object MagicKeyActions {
             sliderButton?.text = "MAGIC KEY APP: Choose App"
             statusLabel.text = "Current: $label"
             refreshStatus()
-            android.widget.Toast.makeText(
-                activity,
-                "Magic Key set to $label",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
+            com.elitedarkkaiser.redmagic.ui.UiToast.success(activity, "Magic Key set to $label")
         } else {
-            android.widget.Toast.makeText(
-                activity,
-                "Failed to set Magic Key to $label",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
+            com.elitedarkkaiser.redmagic.ui.UiToast.error(activity, "Failed to set Magic Key to $label")
         }
     }
 
@@ -55,17 +47,9 @@ object MagicKeyActions {
             sliderButton.text = "MAGIC KEY APP: $label"
             statusLabel.text = "Current: Launch App"
             refreshStatus()
-            android.widget.Toast.makeText(
-                activity,
-                "Magic Key set to launch $label",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
+            com.elitedarkkaiser.redmagic.ui.UiToast.success(activity, "Magic Key set to launch $label")
         } else {
-            android.widget.Toast.makeText(
-                activity,
-                "Failed to set Magic Key app",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
+            com.elitedarkkaiser.redmagic.ui.UiToast.error(activity, "Failed to set Magic Key app")
         }
     }
 
@@ -80,17 +64,9 @@ object MagicKeyActions {
             sliderButton?.text = "MAGIC KEY APP: Choose App"
             statusLabel.text = "Current: Disabled"
             refreshStatus()
-            android.widget.Toast.makeText(
-                activity,
-                "Magic Key disabled",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
+            com.elitedarkkaiser.redmagic.ui.UiToast.info(activity, "Magic Key disabled")
         } else {
-            android.widget.Toast.makeText(
-                activity,
-                "Failed to disable Magic Key",
-                android.widget.Toast.LENGTH_SHORT
-            ).show()
+            com.elitedarkkaiser.redmagic.ui.UiToast.error(activity, "Failed to disable Magic Key")
         }
     }
 

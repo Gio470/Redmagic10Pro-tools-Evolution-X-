@@ -2,7 +2,6 @@ package com.elitedarkkaiser.redmagic
 
 import android.content.Context
 import android.content.Intent
-import android.widget.Toast
 
 internal object GameModeActions {
 
@@ -18,11 +17,10 @@ internal object GameModeActions {
 
     fun startServiceIfPermitted(context: Context) {
         if (!PermissionActions.hasUsageStatsPermission(context)) {
-            Toast.makeText(
+            com.elitedarkkaiser.redmagic.ui.UiToast.error(
                 context,
-                "Grant Usage Access to enable Game Mode",
-                Toast.LENGTH_LONG
-            ).show()
+                "Grant Usage Access to enable Game Mode"
+            )
             return
         }
 

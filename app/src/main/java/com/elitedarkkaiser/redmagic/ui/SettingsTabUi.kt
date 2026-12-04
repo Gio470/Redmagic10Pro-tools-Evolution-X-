@@ -1,7 +1,10 @@
 package com.elitedarkkaiser.redmagic.ui
 
+import android.app.Activity
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -11,55 +14,311 @@ import com.elitedarkkaiser.redmagic.RefreshIntervals
 import com.elitedarkkaiser.redmagic.ui.backgrounds.BackgroundType
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
+import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
 /**
  * Settings, opened from the floating button over the nav bar.
  *
- * Appearance controls include a live blur strength for the animated background behind cards.
+ * The tab is a short grid of category cards in the Hardware and Software tabs' style, with a row of
+ * chips summing up the current setup. Each card opens its category as a page of its own.
  */
 object SettingsTabUi {
     data class Result(val view: LinearLayout)
+
+    /** One card on the tab, and what goes on the page it opens. */
+    private class Category(
+        val title: String,
+        val subtitle: String,
+        val glyph: String,
+        val group: String,
+        val shape: CardShape,
+        val tertiary: Boolean = false,
+        val wide: Boolean = false,
+        /** The card's live line: what the category is set to right now. */
+        val status: (Context, SettingsTabDeps) -> String? = { _, _ -> null },
+        val build: (page: LinearLayout, context: Context, m3: M3, deps: SettingsTabDeps) -> Unit
+    )
+
+    private class OpenPage(val category: Category, val panel: Panel)
+
+    /** The category page each Activity has open, so a rebuild of the tab can repaint it too. */
+    private val openPages = WeakHashMap<Activity, OpenPage>()
+
+    /** Forgets the page [activity] had open, for its onDestroy (see [PageHost.detach]). */
+    fun detach(activity: Activity) {
+        openPages.remove(activity)
+    }
+
+    private val categories = listOf(
+        Category(
+            title = "Theme and color",
+            subtitle = "Light or dark, accent color and pure black",
+            glyph = Icons.COLOR_PALETTE,
+            group = "Look",
+            shape = CardShape.FLOWER,
+            wide = true,
+            status = { c, _ -> "${themeLabel(c)} · ${colorLabel(c)}" }
+        ) { page, c, m3, deps ->
+            page.addView(themeModeBlock(c, m3, deps))
+            page.addView(m3.groupHeader("Color"))
+            page.addView(dynamicColourRow(c, m3, deps))
+            page.addView(colorPaletteRow(c, m3, deps))
+            page.addView(pureBlackRow(c, m3, deps))
+        },
+        Category(
+            title = "Bar and glass",
+            subtitle = "Bottom bar style and blur",
+            glyph = Icons.DOCKED_BAR,
+            group = "Look",
+            shape = CardShape.COOKIE_9,
+            status = { c, _ ->
+                val bar = if (ThemePrefs.useDockedBar(c)) "Docked bar" else "Floating bar"
+                val glass = com.elitedarkkaiser.redmagic.ui.glassbar.isGlassBlurSupported() &&
+                    ThemePrefs.useGlassBlur(c)
+                if (glass) "$bar, glass" else bar
+            }
+        ) { page, c, m3, deps ->
+            page.addView(m3.groupHeader("Bottom bar"))
+            page.addView(dockedBarRow(c, m3, deps))
+            page.addView(glassRow(c, m3, deps))
+            page.addView(edgeBlurRow(c, m3, deps))
+            page.addView(GlassPlaygroundUi.block(deps.activity(), m3) { deps.onGlassEffectsChanged(it) })
+        },
+        Category(
+            title = "Background and cards",
+            subtitle = "Animation, blur and card style",
+            glyph = Icons.BACKGROUND,
+            group = "Look",
+            shape = CardShape.SOFT_BURST,
+            tertiary = true,
+            status = { c, _ ->
+                val type = runCatching { BackgroundType.valueOf(ThemePrefs.backgroundAnimation(c)) }
+                    .getOrDefault(BackgroundType.NONE)
+                if (type == BackgroundType.NONE) "No animation" else "${type.displayName} animation"
+            }
+        ) { page, c, m3, deps ->
+            page.addView(backgroundAnimationBlock(c, m3, deps))
+            page.addView(m3.groupHeader("Cards"))
+            page.addView(cardBlurRow(c, m3))
+            page.addView(cardConnectRow(c, m3, deps))
+            page.addView(cardTintRow(c, m3, deps))
+        },
+        Category(
+            title = "Motion",
+            subtitle = "Bounce and the startup animation",
+            glyph = Icons.MOTION,
+            group = "Feel",
+            shape = CardShape.SUNNY,
+            status = { c, _ ->
+                val intro = if (StartupSplash.enabled(c)) "intro on" else "intro off"
+                "${MotionPrefs.preset(c).label}, $intro"
+            }
+        ) { page, c, m3, _ ->
+            page.addView(motionIntensityBlock(c, m3))
+            page.addView(startupAnimationRow(c, m3))
+        },
+        Category(
+            title = "Sounds and vibration",
+            subtitle = "Interface sounds and touch vibration",
+            glyph = Icons.VOLUME_UP,
+            group = "Feel",
+            shape = CardShape.COOKIE_12,
+            tertiary = true,
+            status = { c, _ ->
+                val sound = if (UiSounds.enabled(c)) UiSounds.preset(c).label else "Muted"
+                val touch = if (UiHaptics.enabled(c)) "vibration on" else "vibration off"
+                "$sound, $touch"
+            }
+        ) { page, c, m3, _ ->
+            soundsSection(page, c, m3)
+            page.addView(m3.groupHeader("Vibration"))
+            page.addView(hapticsRow(c, m3))
+        },
+        Category(
+            title = "Quick controls",
+            subtitle = "Fan, performance and charging from the notification shade",
+            glyph = Icons.NOTIFICATION,
+            group = "App",
+            shape = CardShape.COOKIE_9,
+            status = { c, _ -> QuickControlsSettings.status(c) }
+        ) { page, _, m3, deps ->
+            QuickControlsSettings.build(page, deps.activity(), m3)
+        },
+        Category(
+            title = "Units and refresh",
+            subtitle = "Temperature unit and how often readings update",
+            glyph = Icons.CLOCK,
+            group = "App",
+            shape = CardShape.PENTAGON,
+            status = { c, deps ->
+                val unit = if (deps.getUseFahrenheit()) "°F" else "°C"
+                "$unit, status every ${RefreshIntervals.format(RefreshIntervals.status(c))}"
+            }
+        ) { page, c, m3, deps ->
+            page.addView(m3.groupHeader("Units"))
+            page.addView(temperatureUnitRow(c, m3, deps))
+            page.addView(m3.groupHeader("Refresh intervals"))
+            page.addView(refreshIntervalsBlock(c, m3, deps))
+        },
+        Category(
+            title = "Setup guide",
+            subtitle = "Permissions and the first-run guide",
+            glyph = Icons.GUIDE,
+            group = "App",
+            shape = CardShape.FLOWER,
+            status = { c, _ -> PermissionRows.summary(c) }
+        ) { page, _, m3, deps ->
+            val activity = deps.activity()
+            page.addView(PermissionRows.build(activity, m3))
+            page.addView(m3.groupHeader("Guide"))
+            page.addView(m3.row(
+                title = "Replay setup guide",
+                supporting = "Welcome, disclaimer and permissions",
+                glyph = Icons.GUIDE,
+                onClick = {
+                    (activity as? androidx.activity.ComponentActivity)?.let { FirstRunGuide.replay(it) }
+                }
+            ))
+        },
+        Category(
+            title = "Diagnostics",
+            subtitle = "Reports to share when something goes wrong",
+            glyph = Icons.CRASH_LOG,
+            group = "App",
+            shape = CardShape.CLOVER,
+            tertiary = true
+        ) { page, c, m3, _ ->
+            page.addView(m3.row(
+                title = "Copy diagnostics",
+                supporting = "Trigger mapping, Magic Key, device controls and hardware writes",
+                glyph = Icons.WRITE_LOG,
+                onClick = {
+                    copyOut(c, "Redmagic Tools diagnostics", DiagnosticsReport.build(c), "Diagnostics copied")
+                }
+            ))
+            page.addView(m3.row(
+                title = "Copy crash report",
+                supporting = "The most recent crash, if any",
+                glyph = Icons.CRASH_LOG,
+                onClick = {
+                    val report = com.elitedarkkaiser.redmagic.CrashLog.read(c)
+                    copyOut(
+                        c,
+                        "Redmagic Tools crash report",
+                        report.ifBlank { "(no crash recorded)" },
+                        if (report.isBlank()) "No crash recorded" else "Crash report copied"
+                    )
+                }
+            ))
+        },
+        Category(
+            title = "About and credits",
+            subtitle = "Version, credits and licenses",
+            glyph = Icons.INFO,
+            group = "App",
+            shape = CardShape.COOKIE_4,
+            status = { _, _ -> "Version ${com.elitedarkkaiser.redmagic.BuildConfig.VERSION_NAME}" }
+        ) { page, _, m3, deps ->
+            AboutPage.build(page, deps.activity(), m3)
+        }
+    )
 
     fun create(deps: SettingsTabDeps): Result {
         val container = deps.scrollTabContainer()
         val context = container.context
         val m3 = M3(context)
+        val activity = deps.activity()
 
-        // Appearance first and on its own, because it is the only group anyone opens this tab to
-        // browse. What used to sit in it -- the two bar switches and the playground -- has moved
-        // out: those are about one component's material, not about the app's colours, and mixing
-        // them meant eight rows that had nothing to do with each other under one header.
-        container.addView(m3.groupHeader("Appearance"))
-        container.addView(themeModeBlock(context, m3, deps))
-        container.addView(dynamicColourRow(context, m3, deps))
-        container.addView(colorPaletteRow(context, m3, deps))
-        container.addView(pureBlackRow(context, m3, deps))
+        val items = categories.mapIndexed { index, category ->
+            IconifyGrid.Item(
+                title = category.title,
+                subtitle = category.subtitle,
+                glyph = category.glyph,
+                group = category.group,
+                order = index,
+                shape = category.shape,
+                tertiary = category.tertiary,
+                wide = category.wide,
+                status = { category.status(context, deps) },
+                onClick = { open(activity, deps, category) }
+            )
+        }
+        container.addView(IconifyGrid.build(context, items, chips = chips(context, deps)))
+        m3.connectRows(container)
+        m3.tintWidgets(container)
 
-        container.addView(m3.groupHeader("Glass"))
-        container.addView(glassRow(context, m3, deps))
-        container.addView(edgeBlurRow(context, m3, deps))
-        container.addView(dockedBarRow(context, m3, deps))
-        container.addView(GlassPlaygroundUi.block(deps.activity(), m3) { deps.onGlassEffectsChanged(it) })
+        // The tab is rebuilt when a setting changes the colours, and a page of it that is open
+        // was drawn with the old ones. Posted: the rebuild runs inside that setting's own click,
+        // and the page holding the control being clicked cannot be swapped out mid-dispatch.
+        openPages[activity]?.takeIf { it.panel.isShowing }?.let { open ->
+            Handler(Looper.getMainLooper()).post { repaint(activity, deps, open) }
+        }
+        return Result(view = container)
+    }
 
-        container.addView(m3.groupHeader("Background"))
-        container.addView(backgroundAnimationBlock(context, m3, deps))
-        container.addView(cardBlurRow(context, m3))
-        container.addView(cardConnectRow(context, m3, deps))
-        container.addView(cardTintRow(context, m3, deps))
+    /** The tab's summary: theme, sounds and temperature unit at a glance. */
+    private fun chips(context: Context, deps: SettingsTabDeps) = listOf(
+        IconifyGrid.Chip(Icons.THEME_MODE) { themeLabel(context) },
+        IconifyGrid.Chip(Icons.VOLUME_UP) {
+            if (UiSounds.enabled(context)) UiSounds.preset(context).label else "Muted"
+        },
+        IconifyGrid.Chip(Icons.TEMPERATURE) { if (deps.getUseFahrenheit()) "°F" else "°C" }
+    )
 
-        container.addView(m3.groupHeader("Motion"))
-        container.addView(motionIntensityBlock(context, m3))
-        container.addView(startupAnimationRow(context, m3))
+    private fun themeLabel(context: Context) = when (ThemePrefs.themeMode(context)) {
+        ThemePrefs.MODE_LIGHT -> "Light"
+        ThemePrefs.MODE_DARK -> "Dark"
+        else -> "System"
+    }
 
-        container.addView(m3.groupHeader("Units"))
-        container.addView(temperatureUnitRow(context, m3, deps))
+    private fun colorLabel(context: Context): String {
+        val dynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ThemePrefs.useDynamicColor(context)
+        return when {
+            dynamic -> "dynamic color"
+            else -> ThemePrefs.customPrimaryColor(context)?.let { ColorPaletteDialog.hex(it) } ?: "default color"
+        }
+    }
 
-        // One block for all three, where there used to be three. They are the same kind of setting
-        // read the same way, and as separate cards they took a third of the tab's height for
-        // something most people set once.
-        container.addView(m3.groupHeader("Refresh intervals"))
-        container.addView(m3.block().apply {
+    private fun open(activity: Activity, deps: SettingsTabDeps, category: Category) {
+        track(activity, category, M3Dialog.show(activity, page(activity, deps, category)))
+    }
+
+    private fun repaint(activity: Activity, deps: SettingsTabDeps, open: OpenPage) {
+        if (openPages[activity] !== open || !open.panel.isShowing) return
+        val panel = PageHost.replace(activity, open.panel, page(activity, deps, open.category)) ?: return
+        track(activity, open.category, panel)
+    }
+
+    private fun track(activity: Activity, category: Category, panel: Panel) {
+        val open = OpenPage(category, panel)
+        openPages[activity] = open
+        panel.setOnDismissListener { if (openPages[activity] === open) openPages.remove(activity) }
+    }
+
+    private fun page(activity: Activity, deps: SettingsTabDeps, category: Category): View {
+        val m3 = M3(activity)
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            // Lifted into the page's own title by PageHost.
+            addView(M3Dialog.header(activity, category.title, glyph = category.glyph))
+            category.build(this, activity, m3, deps)
+        }
+        m3.connectRows(content)
+        m3.tintWidgets(content)
+        return M3Dialog.panel(activity).apply {
+            addView(M3Dialog.scroll(activity, content), LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+            ))
+        }
+    }
+
+    /**
+     * One block for all three intervals. They are the same kind of setting read the same way, and
+     * as separate cards they took a lot of room for something most people set once.
+     */
+    private fun refreshIntervalsBlock(context: Context, m3: M3, deps: SettingsTabDeps): LinearLayout =
+        m3.block().apply {
             intervalSection(
                 this, context, m3,
                 label = "Hardware status",
@@ -96,43 +355,71 @@ object SettingsTabUi {
                     deps.onRefreshIntervalsChanged()
                 }
             )
-        })
-
-        container.addView(m3.groupHeader("Diagnostics"))
-        container.addView(m3.row(
-            title = "Copy diagnostics",
-            supporting = "Trigger mapping, Magic Key, device controls and hardware writes",
-            glyph = Icons.WRITE_LOG,
-            onClick = {
-                copyOut(context, "Redmagic Tools diagnostics", DiagnosticsReport.build(context), "Diagnostics copied")
-            }
-        ))
-        container.addView(m3.row(
-            title = "Copy crash report",
-            supporting = "The most recent crash, if any",
-            glyph = Icons.CRASH_LOG,
-            onClick = {
-                val report = com.elitedarkkaiser.redmagic.CrashLog.read(context)
-                copyOut(
-                    context,
-                    "Redmagic Tools crash report",
-                    report.ifBlank { "(no crash recorded)" },
-                    if (report.isBlank()) "No crash recorded" else "Crash report copied"
-                )
-            }
-        ))
-
-        m3.connectRows(container)
-
-        m3.tintWidgets(container)
-        return Result(view = container)
-    }
+        }
 
     private fun copyOut(context: Context, label: String, text: String, toast: String) {
         val clipboard =
             context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
-        android.widget.Toast.makeText(context, toast, android.widget.Toast.LENGTH_SHORT).show()
+        UiToast.success(context, toast)
+    }
+
+    /**
+     * The one switch for every interface vibration. Not the Hardware tab's Haptics, which drive
+     * the trigger actuator: these are Android's own touch feedback, so the row says so.
+     */
+    private fun hapticsRow(context: Context, m3: M3): LinearLayout {
+        val switch = MaterialSwitch(context).apply {
+            isChecked = UiHaptics.enabled(context)
+            // Turning it on is felt at once: the switch's own toggle vibration fires after this.
+            setOnCheckedChangeListener { _, checked -> UiHaptics.setEnabled(context, checked) }
+        }
+        return m3.row(
+            title = "Touch vibration",
+            supporting = "Light vibration for taps, switches, sliders and tabs. Needs Android's " +
+                "touch feedback on.",
+            glyph = Icons.HAPTICS,
+            trailing = switch,
+            onClick = { switch.toggle() }
+        )
+    }
+
+    /**
+     * The one switch for every interface sound, and the style picker under it. Turning it on is
+     * heard at once -- the switch-on sound plays after this listener has enabled sounds -- so it is
+     * clear straight away whether the media volume is loud enough to hear them.
+     */
+    private fun soundsSection(page: LinearLayout, context: Context, m3: M3) {
+        // The eight presets. Picking one plays its success sound once it has loaded, so each style
+        // can be heard before settling on it. Dimmed while sounds are off, since none would play.
+        val styles = ChoiceGroup(context,
+            UiSounds.Preset.entries.map { Choice(it.label, it) },
+            UiSounds.preset(context)
+        ) { UiSounds.setPreset(context, it) }
+        styles.isEnabled = UiSounds.enabled(context)
+
+        val switch = MaterialSwitch(context).apply {
+            isChecked = UiSounds.enabled(context)
+            setOnCheckedChangeListener { _, checked ->
+                UiSounds.setEnabled(context, checked)
+                styles.isEnabled = checked
+            }
+        }
+        page.addView(m3.row(
+            title = "Interface sounds",
+            supporting = "Play sounds for taps, switches, sliders and tabs. Follows media volume.",
+            glyph = Icons.VOLUME_UP,
+            trailing = switch,
+            onClick = { switch.toggle() }
+        ))
+        page.addView(m3.block("Sound style", Icons.COLOR_PALETTE).apply {
+            addView(styles.view)
+            addView(TextView(context).apply {
+                text = "Tap a style to hear it."
+                m3.styleText(this, M3.Type.bodySmall, m3.onSurfaceVariant)
+                setPadding(0, m3.dp(M3.Space.xs), 0, 0)
+            })
+        })
     }
 
     /**
@@ -242,18 +529,11 @@ object SettingsTabUi {
                 "Needs Android 12 or newer."
             },
             glyph = Icons.DYNAMIC_COLOR,
-            trailing = switch
+            trailing = switch,
+            onClick = if (supported) ({ switch.toggle() }) else null
         ).apply { alpha = if (supported) 1f else M3.Metrics.disabledAlpha }
     }
 
-    /**
-     * The seed the palette is generated from, when the wallpaper is not providing one.
-     *
-     * Disabled while dynamic colour is on rather than hidden, and says why: the two set the same
-     * thing from different sources, and a row that silently did nothing would be worse than one
-     * that explains it is not the one in charge. Ported from Gio470/Bus-tracker's Appearance
-     * screen, which pairs the same two settings the same way.
-     */
     /**
      * Which bottom bar to use. Ported alongside the bar itself from Gio470/Bus-tracker's
      * AxManager, and live: the bar is Compose state, so this swaps without rebuilding anything.
@@ -270,10 +550,19 @@ object SettingsTabUi {
             title = "Docked navigation bar",
             supporting = "Full-width bar with a Settings tab",
             glyph = Icons.DOCKED_BAR,
-            trailing = switch
+            trailing = switch,
+            onClick = { switch.toggle() }
         )
     }
 
+    /**
+     * The seed the palette is generated from, when the wallpaper is not providing one.
+     *
+     * Disabled while dynamic colour is on rather than hidden, and says why: the two set the same
+     * thing from different sources, and a row that silently did nothing would be worse than one
+     * that explains it is not the one in charge. Ported from Gio470/Bus-tracker's Appearance
+     * screen, which pairs the same two settings the same way.
+     */
     private fun colorPaletteRow(context: Context, m3: M3, deps: SettingsTabDeps): LinearLayout {
         // No Android version gate any more: the palette is generated in process, so a picked
         // colour works wherever the app runs. Only the *dynamic* source needs the system, because
@@ -334,7 +623,8 @@ object SettingsTabUi {
                 "Needs dark mode to be active."
             },
             glyph = Icons.PURE_BLACK,
-            trailing = switch
+            trailing = switch,
+            onClick = if (isDark) ({ switch.toggle() }) else null
         ).apply { alpha = if (isDark) 1f else M3.Metrics.disabledAlpha }
     }
 
@@ -516,21 +806,31 @@ object SettingsTabUi {
                 "Needs Android 13 or newer."
             },
             glyph = Icons.BLUR,
-            trailing = switch
+            trailing = switch,
+            onClick = if (supported) ({ switch.toggle() }) else null
         ).apply { alpha = if (supported) 1f else M3.Metrics.disabledAlpha }
     }
 
-    /** Essentials' top and bottom edge blur. Falls back to a fade where blur isn't available. */
-    private fun startupAnimationRow(context: Context, m3: M3): LinearLayout = m3.row(
-        title = "Startup animation",
-        supporting = "Play the logo intro when the app opens. Tap to skip.",
-        glyph = Icons.MOTION,
-        trailing = MaterialSwitch(context).apply {
+    private fun startupAnimationRow(context: Context, m3: M3): LinearLayout {
+        val switch = MaterialSwitch(context).apply {
             isChecked = StartupSplash.enabled(context)
-            setOnCheckedChangeListener { _, checked -> StartupSplash.setEnabled(context, checked) }
+            setOnCheckedChangeListener { _, checked ->
+                StartupSplash.setEnabled(context, checked)
+                // Nothing on screen changes until the next launch, so say when it will show.
+                UiToast.info(context,
+                    if (checked) "The intro plays the next time the app opens" else "Startup animation off")
+            }
         }
-    )
+        return m3.row(
+            title = "Startup animation",
+            supporting = "Play the logo intro when the app opens. Tap to skip.",
+            glyph = Icons.MOTION,
+            trailing = switch,
+            onClick = { switch.toggle() }
+        )
+    }
 
+    /** Essentials' top and bottom edge blur. Falls back to a fade where blur isn't available. */
     private fun edgeBlurRow(context: Context, m3: M3, deps: SettingsTabDeps): LinearLayout {
         val switch = MaterialSwitch(context).apply {
             isChecked = ThemePrefs.useEdgeBlur(context)
@@ -543,7 +843,8 @@ object SettingsTabUi {
             title = "Edge blur",
             supporting = "Blur content under the top edge and the bottom bar.",
             glyph = Icons.BLUR,
-            trailing = switch
+            trailing = switch,
+            onClick = { switch.toggle() }
         )
     }
 
@@ -564,7 +865,8 @@ object SettingsTabUi {
             title = "Use Fahrenheit",
             supporting = "Off uses Celsius.",
             glyph = Icons.FAHRENHEIT,
-            trailing = switch
+            trailing = switch,
+            onClick = { switch.toggle() }
         )
     }
 }

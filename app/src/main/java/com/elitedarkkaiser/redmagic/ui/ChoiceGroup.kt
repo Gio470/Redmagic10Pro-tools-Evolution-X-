@@ -121,6 +121,8 @@ class ChoiceGroup<T>(
                 val pick: (Int) -> Unit = { index ->
                     if (index != selectedState.intValue) {
                         selectedState.intValue = index
+                        UiSounds.play(context, UiSounds.Sound.CLICK)
+                        UiHaptics.perform(this@apply, UiHaptics.Kind.TAP)
                         onSelect(choices[index].value)
                     }
                 }

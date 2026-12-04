@@ -55,6 +55,30 @@ object GlassPlaygroundUi {
                 addView(control.view, LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }
+            fun toggle(name: String, read: (GlassPrefs.Effects) -> Boolean, detail: String? = null,
+                write: (GlassPrefs.Effects, Boolean) -> GlassPrefs.Effects) {
+                val switch = MaterialSwitch(activity).apply {
+                    isChecked = read(effects)
+                    setOnCheckedChangeListener { _, on -> if (on != read(effects)) update(write(effects, on)) }
+                }
+                syncs += { switch.isChecked = read(effects) }
+                addView(LinearLayout(activity).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, m3.dp(M3.Space.sm), 0, 0)
+                    addView(LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        addView(TextView(activity).apply {
+                            text = name
+                            m3.styleText(this, M3.Type.bodyLarge, m3.onSurface)
+                        })
+                        if (detail != null) addView(caption(activity, m3, detail))
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginEnd = m3.dp(M3.Space.md)
+                    })
+                    addView(switch)
+                    setOnClickListener { switch.toggle() }
+                })
+            }
             fun dp(v: Float) = "${v.roundToInt()} dp"
             slider("Blur", GlassPrefs.MAX_BLUR_DP, { it.blurRadiusDp }, ::dp) { e, v -> e.copy(blurRadiusDp = v) }
             slider("Refraction height", GlassPrefs.MAX_REFRACTION_HEIGHT_DP, { it.refractionHeightDp }, ::dp) { e, v ->
@@ -66,28 +90,15 @@ object GlassPlaygroundUi {
             slider("Tint", GlassPrefs.MAX_TINT, { it.tintAlpha }, { "${(it * 100).roundToInt()}%" }) { e, v ->
                 e.copy(tintAlpha = v)
             }
+            // Under the slider it goes with: this says what colour the tint is, and that says
+            // how much of it.
+            toggle("Dynamic tint", { it.themedTint },
+                detail = "Colors the glass from your theme, so it follows Dynamic Color or the " +
+                    "color you picked. Tint sets how strong it is.") { e, v -> e.copy(themedTint = v) }
             slider("Docked bar corner", GlassPrefs.MAX_DOCKED_CORNER_DP, { it.dockedCornerDp }, ::dp) { e, v ->
                 e.copy(dockedCornerDp = v)
             }
 
-            fun toggle(name: String, read: (GlassPrefs.Effects) -> Boolean,
-                write: (GlassPrefs.Effects, Boolean) -> GlassPrefs.Effects) {
-                val switch = MaterialSwitch(activity).apply {
-                    isChecked = read(effects)
-                    setOnCheckedChangeListener { _, on -> if (on != read(effects)) update(write(effects, on)) }
-                }
-                syncs += { switch.isChecked = read(effects) }
-                addView(LinearLayout(activity).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, m3.dp(M3.Space.sm), 0, 0)
-                    addView(TextView(activity).apply {
-                        text = name
-                        m3.styleText(this, M3.Type.bodyLarge, m3.onSurface)
-                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                    addView(switch)
-                    setOnClickListener { switch.toggle() }
-                })
-            }
             toggle("Dispersion", { it.dispersion }) { e, v -> e.copy(dispersion = v) }
             toggle("Depth effect", { it.depthEffect }) { e, v -> e.copy(depthEffect = v) }
 

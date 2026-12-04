@@ -116,10 +116,6 @@ object HardwareController {
     private const val FAN_LEVEL = "/sys/kernel/fan/fan_speed_level"
     private const val FAN_RPM = "/sys/kernel/fan/fan_speed_count"
 
-    private const val PUMP_ENABLE = "/proc/driver/micropump/enable"
-    private const val PUMP_FREQ = "/proc/driver/micropump/freq"
-    private const val PUMP_SPEED = "/proc/driver/micropump/speed"
-
     private const val LED_EFFECT = "/sys/class/leds/aw22xxx_led/effect"
     private const val LED_CFG = "/sys/class/leds/aw22xxx_led/cfg"
 
@@ -160,21 +156,6 @@ object HardwareController {
         return RootShell.execForOutput("cat $FAN_LEVEL")?.trim()?.toIntOrNull()?.coerceIn(0, 5)
     }
 
-    fun enablePump(enabled: Boolean): Boolean {
-        return execHardwareWrite("pump_enable:$enabled", "echo ${if (enabled) 1 else 0} > $PUMP_ENABLE")
-    }
-
-    fun setPumpProfile(profile: String): Boolean {
-        val cmd = when (profile.lowercase()) {
-            "slow" -> "echo 1 > $PUMP_ENABLE; echo 4 > $PUMP_FREQ; echo 40 > $PUMP_SPEED"
-            "medium" -> "echo 1 > $PUMP_ENABLE; echo 4 > $PUMP_FREQ; echo 60 > $PUMP_SPEED"
-            "quick" -> "echo 1 > $PUMP_ENABLE; echo 4 > $PUMP_FREQ; echo 80 > $PUMP_SPEED"
-            "experimental" -> "echo 1 > $PUMP_ENABLE; echo 4 > $PUMP_FREQ; echo 90 > $PUMP_SPEED"
-            "off" -> "echo 0 > $PUMP_ENABLE"
-            else -> "echo 1 > $PUMP_ENABLE; echo 4 > $PUMP_FREQ; echo 80 > $PUMP_SPEED"
-        }
-        return execHardwareWrite("led_effect:$cmd", cmd)
-    }
 
     // LED effect encoding on NX789J: OEM LightOldData protocol.
     // Kernel only accepts ≤3-digit hex values; rejects 8-digit zone-prefixed values.

@@ -229,7 +229,8 @@ object M3Dialog {
                         clearing = false
                         if (hit) {
                             text?.clear()
-                            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                            UiHaptics.perform(view, UiHaptics.Kind.TAP)
+                            UiSounds.play(view.context, UiSounds.Sound.CLICK)
                         }
                         return@setOnTouchListener true
                     }

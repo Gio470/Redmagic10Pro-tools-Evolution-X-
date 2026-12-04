@@ -23,8 +23,8 @@ android {
         applicationId = "com.evolution.redmagictools"
         minSdk = 28
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "2.0.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 

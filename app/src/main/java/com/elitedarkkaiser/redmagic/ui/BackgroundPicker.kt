@@ -86,6 +86,8 @@ class BackgroundPicker(
                                     Modifier.weight(1f)) {
                                     if (selectedState.value != type) {
                                         selectedState.value = type
+                                        UiSounds.play(context, UiSounds.Sound.CLICK)
+                                        UiHaptics.perform(this@apply, UiHaptics.Kind.TAP)
                                         onSelect(type)
                                     }
                                 }

@@ -71,8 +71,6 @@ class FreshInstallDefaultsTest {
         assertFalse(savedFanLedStateStorage(context).enabled)
         assertFalse(savedLogoLedStateStorage(context).enabled)
         assertFalse(savedShoulderLedStateStorage(context).enabled)
-        assertFalse(savedPumpStateStorage(context).enabled)
-        assertFalse(savedPumpStateStorage(context).autoEnabled)
         assertFalse(CallLightingState.isEnabled(context))
         assertFalse(CallLightingState.shouldPauseFanDuringCalls(context))
         assertFalse(ChargingLedState.isEnabled(context))

@@ -1,15 +1,12 @@
 package com.elitedarkkaiser.redmagic
 
-import android.Manifest
 import android.app.KeyguardManager
 import android.content.Context
-import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
-import android.os.Process
 import java.util.concurrent.ConcurrentHashMap
 
 /** Actions run serially off the UI thread. Only effects this slider owns are restored on release. */
@@ -49,12 +46,8 @@ internal class MagicKeyRunner(private val context: Context) : AutoCloseable {
                 previousRinger = before
             }
             MagicKeyMode.FLASHLIGHT -> {
-                if (context.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                    MagicKeyRuntime.root("pm grant --user ${Process.myUid() / 100_000} ${context.packageName} android.permission.CAMERA")
-                }
-                check(context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                    "Flashlight needs camera permission"
-                }
+                // The torch is switched without opening the camera, which Android lets any app
+                // do: the camera permission is only for opening one.
                 val ids = cameras.cameraIdList.filter { cameras.getCameraCharacteristics(it)
                     .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
                 val id = ids.firstOrNull { cameras.getCameraCharacteristics(it)

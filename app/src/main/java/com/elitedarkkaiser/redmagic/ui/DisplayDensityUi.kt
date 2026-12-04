@@ -186,7 +186,7 @@ object DisplayDensityUi {
                     applying = false
                     if (!ok) {
                         DisplayDensity.confirmInProgress = false
-                        Toast.makeText(activity, "Could not change density", Toast.LENGTH_SHORT).show()
+                        UiToast.error(activity, "Couldn't change the density. Check root access.")
                         return@runOnUiThread
                     }
                     showConfirmation(activity, previous) { refresh() }
@@ -230,6 +230,10 @@ object DisplayDensityUi {
                 activity.runOnUiThread {
                     DisplayDensity.confirmInProgress = false
                     runCatching { dialog.dismiss() }
+                    // The dialog was the only thing saying what happened, and it has just closed.
+                    // Shown before the recreate below; a toast outlives the Activity that posted it.
+                    if (keep) UiToast.success(activity, "Display density kept")
+                    else UiToast.info(activity, "Display density restored")
                     onSettled()
                     // Rebuild at the density now in force: the activity declares density changes
                     // as handled, so nothing else would resize the UI it drew at the old scale.

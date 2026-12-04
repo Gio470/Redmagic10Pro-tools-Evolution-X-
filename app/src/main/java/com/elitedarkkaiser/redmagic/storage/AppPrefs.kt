@@ -25,11 +25,6 @@ object AppPrefs {
     const val SHOULDER_LED_EFFECT = "shoulder_led_effect"
     const val SHOULDER_LED_COLOR = "shoulder_led_color"
 
-    const val PUMP_ENABLED = "pump_enabled"
-    const val PUMP_PROFILE = "pump_profile"
-    const val PUMP_EXPERIMENTAL_ACCEPTED = "pump_experimental_accepted"
-    const val AUTO_PUMP_ENABLED = "auto_pump_enabled"
-
     const val MAGIC_KEY_APP_PACKAGE = "magic_key_app_package"
     const val MAGIC_KEY_LAST_MODE = "magic_key_last_mode"
 

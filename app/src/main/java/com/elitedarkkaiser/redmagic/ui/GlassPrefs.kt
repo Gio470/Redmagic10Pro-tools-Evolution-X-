@@ -22,6 +22,13 @@ object GlassPrefs {
          * can go all the way to clear and a sheet carrying body text cannot.
          */
         val tintAlpha: Float = 0.22f,
+        /**
+         * Whether that wash is the theme's own colour and not a neutral lifted off the surface.
+         * The colour is whatever the app is themed with, so it follows Dynamic Color to the
+         * wallpaper, and [tintAlpha] is still how much of it lands: at nothing the glass is as
+         * clear as it ever was, and at the top it is a pane of the theme's colour.
+         */
+        val themedTint: Boolean = false,
         /** Splits the refracted edge into red and blue fringes, like a real lens. */
         val dispersion: Boolean = false,
         /** Shading across the pane, so it reads as a slab rather than a hole. */
@@ -30,8 +37,8 @@ object GlassPrefs {
         val dockedCornerDp: Float = 22f
     )
 
-    /** Default material, also used by Reset. */
-    val DEFAULT = Effects(depthEffect = true)
+    /** Default material, also used by Reset. Dynamic tint is on: the glass takes the theme's colour. */
+    val DEFAULT = Effects(depthEffect = true, themedTint = true)
 
     /** Slider ranges, kept here so the playground and any future editor agree on them. */
     const val MAX_BLUR_DP = 24f
@@ -45,6 +52,7 @@ object GlassPrefs {
     private const val KEY_REFRACTION_HEIGHT = "refraction_height_dp"
     private const val KEY_REFRACTION_AMOUNT = "refraction_amount_dp"
     private const val KEY_TINT = "tint_alpha"
+    private const val KEY_THEMED_TINT = "tint_themed"
     private const val KEY_DISPERSION = "dispersion"
     private const val KEY_DEPTH = "depth_effect"
     private const val KEY_DOCKED_CORNER = "docked_corner_dp"
@@ -59,6 +67,7 @@ object GlassPrefs {
             refractionHeightDp = p.getFloat(KEY_REFRACTION_HEIGHT, DEFAULT.refractionHeightDp),
             refractionAmountDp = p.getFloat(KEY_REFRACTION_AMOUNT, DEFAULT.refractionAmountDp),
             tintAlpha = p.getFloat(KEY_TINT, DEFAULT.tintAlpha),
+            themedTint = p.getBoolean(KEY_THEMED_TINT, DEFAULT.themedTint),
             dispersion = p.getBoolean(KEY_DISPERSION, DEFAULT.dispersion),
             depthEffect = p.getBoolean(KEY_DEPTH, DEFAULT.depthEffect),
             dockedCornerDp = p.getFloat(KEY_DOCKED_CORNER, DEFAULT.dockedCornerDp)
@@ -71,6 +80,7 @@ object GlassPrefs {
             .putFloat(KEY_REFRACTION_HEIGHT, effects.refractionHeightDp)
             .putFloat(KEY_REFRACTION_AMOUNT, effects.refractionAmountDp)
             .putFloat(KEY_TINT, effects.tintAlpha)
+            .putBoolean(KEY_THEMED_TINT, effects.themedTint)
             .putBoolean(KEY_DISPERSION, effects.dispersion)
             .putBoolean(KEY_DEPTH, effects.depthEffect)
             .putFloat(KEY_DOCKED_CORNER, effects.dockedCornerDp)

@@ -8,8 +8,6 @@ private const val GAME_MODE_LED_OVERRIDE_ACTIVE_KEY = "game_mode_led_override_ac
 
 private const val GAME_MODE_FAN_ENABLED_KEY = "game_mode_fan_enabled"
 private const val GAME_MODE_FAN_LEVEL_KEY = "game_mode_fan_level"
-private const val GAME_MODE_PUMP_ENABLED_KEY = "game_mode_pump_enabled"
-private const val GAME_MODE_PUMP_PROFILE_KEY = "game_mode_pump_profile"
 private const val GAME_MODE_FAN_LED_ENABLED_KEY = "game_mode_fan_led_enabled"
 private const val GAME_MODE_FAN_LED_EFFECT_KEY = "game_mode_fan_led_effect"
 private const val GAME_MODE_FAN_LED_COLOR_KEY = "game_mode_fan_led_color"
@@ -25,8 +23,6 @@ fun getSavedGameModeProfileStorage(context: Context): GameModeProfile {
     return GameModeProfile(
         fanEnabled = prefs.getBoolean(GAME_MODE_FAN_ENABLED_KEY, true),
         fanLevel = prefs.getInt(GAME_MODE_FAN_LEVEL_KEY, 3),
-        pumpEnabled = prefs.getBoolean(GAME_MODE_PUMP_ENABLED_KEY, false),
-        pumpProfile = prefs.getString(GAME_MODE_PUMP_PROFILE_KEY, "quick") ?: "quick",
         fanLedEnabled = prefs.getBoolean(GAME_MODE_FAN_LED_ENABLED_KEY, true),
         fanLedEffect = prefs.getString(GAME_MODE_FAN_LED_EFFECT_KEY, "steady") ?: "steady",
         fanLedColor = prefs.getInt(GAME_MODE_FAN_LED_COLOR_KEY, 5),
@@ -44,8 +40,6 @@ fun saveGameModeProfileStorage(context: Context, profile: GameModeProfile) {
     prefs.edit()
         .putBoolean(GAME_MODE_FAN_ENABLED_KEY, profile.fanEnabled)
         .putInt(GAME_MODE_FAN_LEVEL_KEY, profile.fanLevel)
-        .putBoolean(GAME_MODE_PUMP_ENABLED_KEY, profile.pumpEnabled)
-        .putString(GAME_MODE_PUMP_PROFILE_KEY, profile.pumpProfile)
         .putBoolean(GAME_MODE_FAN_LED_ENABLED_KEY, profile.fanLedEnabled)
         .putString(GAME_MODE_FAN_LED_EFFECT_KEY, profile.fanLedEffect)
         .putInt(GAME_MODE_FAN_LED_COLOR_KEY, profile.fanLedColor)

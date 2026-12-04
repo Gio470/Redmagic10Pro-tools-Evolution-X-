@@ -146,6 +146,35 @@ object Palette {
         }
     }
 
+    /** The few roles the app draws with outside its own windows. See [rolesFor]. */
+    class Roles(
+        val primary: Int,
+        val onPrimary: Int,
+        val onSurface: Int,
+        val onSurfaceVariant: Int,
+        val error: Int
+    )
+
+    /**
+     * The palette as it would be in the dark theme or the light one, whichever [dark] asks for,
+     * and not whichever [context] happens to be in. A notification is drawn on the system's own
+     * surface, which follows the phone's setting, and the app can have been told to be the other
+     * way round.
+     *
+     * Built fresh each time and kept out of the cache above, which holds the one scheme the
+     * app's own screens are drawn from.
+     */
+    fun rolesFor(context: Context, dark: Boolean): Roles {
+        val scheme = build(seed(context), dark, style(context))
+        return Roles(
+            primary = roles.primary().getArgb(scheme),
+            onPrimary = roles.onPrimary().getArgb(scheme),
+            onSurface = roles.onSurface().getArgb(scheme),
+            onSurfaceVariant = roles.onSurfaceVariant().getArgb(scheme),
+            error = roles.error().getArgb(scheme)
+        )
+    }
+
     /** The accent a seed would produce under a style, for previewing a choice before taking it. */
     fun previewPrimary(context: Context, seed: Int, style: Style): Int {
         val resolved = if (style == Style.AUTO) Style.VIBRANT else style

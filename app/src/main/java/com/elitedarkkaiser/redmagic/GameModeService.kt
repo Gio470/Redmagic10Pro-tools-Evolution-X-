@@ -216,8 +216,6 @@ class GameModeService : Service() {
 
         val fanEnabled = profile["fanEnabled"] as? Boolean ?: prefs.getBoolean("game_mode_fan_enabled", true)
         val fanLevel = profile["fanLevel"] as? Int ?: prefs.getInt("game_mode_fan_level", 3)
-        val pumpEnabled = prefs.getBoolean("game_mode_pump_enabled", false)
-        val pumpProfile = prefs.getString("game_mode_pump_profile", "quick") ?: "quick"
 
         val fanLedEnabled = profile["fanLedEnabled"] as? Boolean ?: prefs.getBoolean("game_mode_fan_led_enabled", true)
         val fanLedEffect = profile["fanLedEffect"] as? String ?: prefs.getString("game_mode_fan_led_effect", "steady") ?: "steady"
@@ -240,12 +238,6 @@ class GameModeService : Service() {
                 HardwareController.setFanLevel(fanLevel)
             } else {
                 HardwareController.enableFan(false)
-            }
-
-            if (pumpEnabled) {
-                HardwareController.setPumpProfile(pumpProfile)
-            } else {
-                HardwareController.enablePump(false)
             }
 
             if (fanLedEnabled) {
@@ -290,8 +282,6 @@ class GameModeService : Service() {
 
         val fanEnabled = prefs.getBoolean("fan_enabled", false)
         val fanLevel = prefs.getInt("fan_level", 0)
-        val pumpEnabled = prefs.getBoolean("pump_enabled", false)
-        val pumpProfile = prefs.getString("pump_profile", "quick") ?: "quick"
 
         val fanLedEnabled = prefs.getBoolean("fan_led_enabled", false)
         val fanLedEffect = prefs.getString("fan_led_effect", "steady") ?: "steady"
@@ -310,12 +300,6 @@ class GameModeService : Service() {
                 HardwareController.setFanLevel(fanLevel)
             } else {
                 HardwareController.enableFan(false)
-            }
-
-            if (pumpEnabled) {
-                HardwareController.setPumpProfile(pumpProfile)
-            } else {
-                HardwareController.enablePump(false)
             }
 
             if (LedPreview.isActive) return

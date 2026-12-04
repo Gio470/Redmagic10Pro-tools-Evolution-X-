@@ -14,6 +14,11 @@ class BootReceiver : BroadcastReceiver() {
         com.elitedarkkaiser.redmagic.gametrigger.TriggerRuntimeService.sync(context)
         MagicKeyRuntime.sync(context)
         com.elitedarkkaiser.redmagic.parts.PartsRuntime.sync(context)
+        // The module GMS Optimizer came from applied it at every boot. So does this, off this
+        // thread, if the switch is on.
+        GmsOptimizerKeeper.sync(context)
+        // A restart, and an update of the app, both clear the notification shade.
+        QuickControls.sync(context)
 
         HardwareServiceActions.startChargingMode(context)
         if (CallLightingState.isEnabled(context)) {

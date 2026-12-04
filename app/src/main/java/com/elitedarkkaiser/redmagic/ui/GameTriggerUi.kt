@@ -62,7 +62,7 @@ object GameTriggerUi {
                         if (existing != null || NativeTgkStorage.saveProfile(activity, NativeTgkProfile(pkg, label))) {
                             rebuild()
                             showGame(activity, pkg, rebuild)
-                        } else toast(activity, "Couldn't add this game")
+                        } else UiToast.error(activity, "Couldn't add this game")
                     }
                 }))
             m3.connectRows(content)
@@ -164,7 +164,7 @@ object GameTriggerUi {
         lateinit var rebuild: () -> Unit
         lateinit var handle: Panel
         fun save(change: (NativeTgkProfile) -> NativeTgkProfile) {
-            if (!NativeTgkStorage.updateProfile(activity, packageName, change)) toast(activity, "Couldn't save this change")
+            if (!NativeTgkStorage.updateProfile(activity, packageName, change)) UiToast.error(activity, "Couldn't save this change")
             GameTrigger.refresh(activity)
             rebuild()
             onChanged()

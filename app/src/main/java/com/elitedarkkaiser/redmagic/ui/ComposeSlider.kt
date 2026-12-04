@@ -58,6 +58,8 @@ class ComposeSlider(
         get() = enabledState.value
         set(newValue) { enabledState.value = newValue }
 
+    private val ticker = UiSounds.SliderTicker(context) { view }
+
     val view: View = ComposeView(context).apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         setContent {
@@ -71,13 +73,17 @@ class ComposeSlider(
                     value = current,
                     onValueChange = { newValue ->
                         valueState.floatValue = newValue
+                        ticker.onValue(newValue, rangeState.value, stepsState.value)
                         onValueChange(newValue)
                     },
                     modifier = Modifier.fillMaxWidth(),
                     enabled = enabledState.value,
                     valueRange = range,
                     steps = stepsState.value,
-                    onValueChangeFinished = { onValueChangeFinished(valueState.floatValue) },
+                    onValueChangeFinished = {
+                        ticker.reset()
+                        onValueChangeFinished(valueState.floatValue)
+                    },
                     colors = SliderDefaults.colors().copy(
                         thumbColor = Color(m3.primary),
                         activeTrackColor = Color(m3.primary),

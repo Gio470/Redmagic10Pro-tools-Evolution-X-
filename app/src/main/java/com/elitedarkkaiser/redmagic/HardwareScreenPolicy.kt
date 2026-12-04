@@ -55,11 +55,10 @@ object HardwareScreenPolicy {
 
         android.util.Log.i(
             "RedmagicScreenPolicy",
-            "Blocked fan/pump while screen is off: reason=$reason tempF=$tempF"
+            "Blocked fan while screen is off: reason=$reason tempF=$tempF"
         )
 
         HardwareController.enableFan(false)
-        HardwareController.enablePump(false)
 
         return true
     }

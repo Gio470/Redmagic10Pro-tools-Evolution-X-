@@ -414,7 +414,11 @@ class M3(private val context: Context) {
         setPadding(dp(horizontal), dp(insetDp), dp(horizontal), dp(insetDp))
 
         morphOnPress(this, listOf(content, mask), restRadius, pressedRadius)
-        if (onClick != null) setOnClickListener { onClick() }
+        if (onClick != null) setOnClickListener { v ->
+            UiSounds.play(context, UiSounds.Sound.CLICK)
+            UiHaptics.perform(v, UiHaptics.Kind.TAP)
+            onClick()
+        }
     }
 
     /**
@@ -542,7 +546,29 @@ class M3(private val context: Context) {
 
             if (onClick != null) {
                 isClickable = true
-                setOnClickListener { onClick() }
+                setOnClickListener { v ->
+                    val rowSwitch = trailing as? com.google.android.material.materialswitch.MaterialSwitch
+                    if (rowSwitch == null) {
+                        // Before the action, so a page it opens can cut the click short rather
+                        // than have the click land on top of the page sound.
+                        UiSounds.play(context, UiSounds.Sound.CLICK)
+                        UiHaptics.perform(v, UiHaptics.Kind.TAP)
+                        onClick()
+                        return@setOnClickListener
+                    }
+                    // A row whose tap flips its own switch sounds like the switch, not a tap. After
+                    // the action, since only then is it known whether the switch moved.
+                    val before = rowSwitch.isChecked
+                    onClick()
+                    if (rowSwitch.isChecked != before) {
+                        UiSounds.play(context, UiSounds.Sound.switch(rowSwitch.isChecked))
+                        UiHaptics.perform(v,
+                            if (rowSwitch.isChecked) UiHaptics.Kind.TOGGLE_ON else UiHaptics.Kind.TOGGLE_OFF)
+                    } else {
+                        UiSounds.play(context, UiSounds.Sound.CLICK)
+                        UiHaptics.perform(v, UiHaptics.Kind.TAP)
+                    }
+                }
                 springPress(this, pressedScale = 0.985f)
             }
 
@@ -856,12 +882,47 @@ class M3(private val context: Context) {
             arrayOf(checked, unchecked), intArrayOf(primary, outline)
         )
         if (glyph != null) switch.setTag(com.elitedarkkaiser.redmagic.R.id.switch_glyph, glyph)
+        clickOnToggle(switch)
         showSwitchIcon(switch)
         // The row's icon may only be reachable once the switch is in its row.
         if (!switch.isAttachedToWindow) switch.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) { showSwitchIcon(switch) }
             override fun onViewDetachedFromWindow(v: View) = Unit
         })
+    }
+
+    /**
+     * Clicks and vibrates when the user flips [switch], by tap or by drag. Watches the touch instead of the
+     * checked listener, which belongs to the screen that built the switch: there is only one, and
+     * taking it would mean wrapping every caller's. Code setting the switch (a master mirroring its
+     * page, a restore) never touches it, so stays silent. Never consumes the touch.
+     */
+    private fun clickOnToggle(switch: com.google.android.material.materialswitch.MaterialSwitch) {
+        var checkedAtDown = switch.isChecked
+        switch.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> checkedAtDown = switch.isChecked
+                android.view.MotionEvent.ACTION_UP,
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    val before = checkedAtDown
+                    // Two posts, not one. This listener runs before the switch sees the event, and
+                    // a tap does not toggle inside it either: View.onTouchEvent posts its click to
+                    // the queue. One post lands ahead of that click and still sees the old state
+                    // (which is why taps were silent and only drags, which toggle in place, made a
+                    // sound); a second, queued from the first, lands after it.
+                    view.post {
+                        view.post {
+                            if (switch.isChecked != before) {
+                                UiSounds.play(view.context, UiSounds.Sound.switch(switch.isChecked))
+                                UiHaptics.perform(view,
+                                    if (switch.isChecked) UiHaptics.Kind.TOGGLE_ON else UiHaptics.Kind.TOGGLE_OFF)
+                            }
+                        }
+                    }
+                }
+            }
+            false
+        }
     }
 
     /**

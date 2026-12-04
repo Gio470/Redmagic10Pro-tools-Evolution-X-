@@ -21,6 +21,51 @@ object RootShell {
     }
 
     /**
+     * Runs [command] as root and hands over each line it prints as soon as it is printed, which is
+     * how a long script says how far it has got. True if the shell ran and exited cleanly.
+     *
+     * Tried the way [exec] tries: the script piped to `su`, and failing that given to `su -c`. The
+     * second only if the first printed nothing at all, since a script that got part of the way is
+     * not one to start over.
+     */
+    fun execStreaming(command: String, onLine: (String) -> Unit): Boolean {
+        var printed = false
+        val seen: (String) -> Unit = { line ->
+            printed = true
+            onLine(line)
+        }
+        val piped = stream(seen) {
+            Runtime.getRuntime().exec("su").also { process ->
+                DataOutputStream(process.outputStream).use { os ->
+                    os.writeBytes("$command\n")
+                    os.writeBytes("exit\n")
+                    os.flush()
+                }
+            }
+        }
+        if (piped || printed) return piped
+        return stream(seen) { Runtime.getRuntime().exec(arrayOf("su", "-c", command)) }
+    }
+
+    private fun stream(onLine: (String) -> Unit, start: () -> Process): Boolean {
+        return try {
+            val process = start()
+            val err = drain(process.errorStream)
+            BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    onLine(line)
+                }
+            }
+            val result = process.waitFor() == 0
+            err.join()
+            result
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
      * Reads a stream to the end on a thread of its own, so nothing upstream of [drain] can ever
      * be the thing that fills the pipe and stalls the child.
      */

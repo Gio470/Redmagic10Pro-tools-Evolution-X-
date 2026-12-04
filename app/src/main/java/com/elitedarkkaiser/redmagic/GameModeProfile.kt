@@ -3,8 +3,6 @@ package com.elitedarkkaiser.redmagic
 data class GameModeProfile(
         val fanEnabled: Boolean,
         val fanLevel: Int,
-        val pumpEnabled: Boolean,
-        val pumpProfile: String,
         val fanLedEnabled: Boolean,
         val fanLedEffect: String,
         val fanLedColor: Int,
