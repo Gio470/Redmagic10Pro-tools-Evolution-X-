@@ -431,7 +431,7 @@ object PageHost {
      * thing in a smaller size. Hidden rather than removed, so nothing that kept a reference to it
      * -- a header with a switch in its trailing slot -- finds it gone.
      */
-    private fun hoistTitle(content: View): String? {
+    internal fun hoistTitle(content: View): String? {
         val headline = findHeadline(content) ?: return null
         val text = headline.text?.toString()?.takeIf { it.isNotBlank() } ?: return null
         val row = headline.parent as? View

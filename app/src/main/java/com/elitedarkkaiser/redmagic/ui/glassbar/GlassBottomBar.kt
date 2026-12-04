@@ -104,6 +104,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import com.elitedarkkaiser.redmagic.ui.CardBackdrop
+import com.elitedarkkaiser.redmagic.ui.DrawerLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -874,6 +875,9 @@ fun GlassBarScaffold(
             message = loadingMessage,
             modifier = Modifier.align(Alignment.Center)
         )
+
+        // Over all of it: the drawers CardDrawer opens, blurring this backdrop behind them.
+        DrawerLayer(backdrop)
     }
 }
 

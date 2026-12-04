@@ -433,7 +433,7 @@ object M3Dialog {
     fun show(activity: Activity, content: View, cancelable: Boolean = true): Panel =
         PageHost.push(activity, content, cancelable)
 
-    /** Opens a compact task in a rounded Material You panel over the current screen. */
+    /** Opens a compact task in a drawer docked to the bottom of the screen. */
     fun drawer(activity: Activity, content: View, cancelable: Boolean = true): Panel =
         CardDrawer.show(activity, content, cancelable)
 }

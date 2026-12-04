@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.1 (2026-12-03)
+
+### Changed
+
+- New card drawer, after Morphe Manager's: docked to the bottom edge with the screen blurred
+  behind it, the title and a close button at the top, and buttons pinned at the bottom. Drag it
+  down, tap above it or go back to close it.
+
 ## 2.0.0 (2026-12-03)
 
 ### New

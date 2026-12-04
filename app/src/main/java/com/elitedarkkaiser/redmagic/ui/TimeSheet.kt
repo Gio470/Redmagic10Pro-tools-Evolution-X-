@@ -91,10 +91,9 @@ internal object TimeSheet {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 MaterialTheme(colorScheme = m3.composeColorScheme()) {
-                    // What the dial and the resting figures are set into. One step up the tonal
-                    // ladder from the drawer, which is how Material draws a clock; or, where
-                    // every card is tinted and that step is the drawer's own colour, one down.
-                    val well = Color(if (CardStyle.tinted) m3.surfaceContainerLow else m3.surfaceContainerHighest)
+                    // What the dial and the resting figures are set into: the top of the tonal
+                    // ladder, well clear of the drawer's surface.
+                    val well = Color(m3.surfaceContainerHighest)
                     val picked by remember { derivedStateOf { state.hour * 60 + state.minute } }
                     val view = LocalView.current
                     LaunchedEffect(state) {

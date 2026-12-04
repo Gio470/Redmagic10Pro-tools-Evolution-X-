@@ -5,6 +5,7 @@ import android.app.Application
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -46,9 +47,9 @@ class CardDrawerTest {
         assertFalse(CardBackdrop.sharesWindow(host, body))
         assertEquals(Color.TRANSPARENT, (sheet.background as ColorDrawable).color)
         val card = body.parent.parent as CardDrawer.DrawerColumn
-        val fill = (card.background as GradientDrawable).color!!.defaultColor
+        val fill = ((card.background as LayerDrawable).getDrawable(0) as GradientDrawable).color!!.defaultColor
         assertEquals(255, Color.alpha(fill))
-        assertEquals(M3(activity).rowSurface, fill)
+        assertEquals(M3(activity).surface, fill)
         panel.dismiss()
         activity.finish()
     }
@@ -67,11 +68,11 @@ class CardDrawerTest {
             card.measure(View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(available, View.MeasureSpec.AT_MOST))
             card.layout(0, 0, card.measuredWidth, card.measuredHeight)
-            val actions = card.getChildAt(2)
+            val actions = card.getChildAt(card.childCount - 1)
             assertTrue(actions.height > 0)
             assertTrue(actions.bottom <= card.height)
             if (bodyHeight < 100) assertEquals(shortHeight, card.height)
-            return card to (card.getChildAt(1) as NestedScrollView)
+            return card to (card.getChildAt(card.childCount - 2) as NestedScrollView)
         }
         val short = measure(50, 1200).first
         val (tall, scroll) = measure(3000, 1200)

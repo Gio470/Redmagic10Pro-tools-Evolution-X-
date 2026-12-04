@@ -586,7 +586,7 @@ internal object AboutPage {
             Icons.MOTION, "https://github.com/Rouyashiki/YukiSU"),
         Credit("NubiaToolkit", "khanhnguyen9872", "Hardware node reference",
             Icons.HARDWARE, "https://github.com/khanhnguyen9872/NubiaToolkit"),
-        Credit("Morphe Manager", "MorpheApp", "Background animations",
+        Credit("Morphe Manager", "MorpheApp", "Background animations and card drawer",
             Icons.BACKGROUND, "https://github.com/MorpheApp/morphe-manager"),
         Credit("Murine launcher", "alesimula", "UI patterns",
             Icons.LAYOUTS, "https://github.com/alesimula/Murine-launcher"),
