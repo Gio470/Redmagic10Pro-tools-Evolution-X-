@@ -59,10 +59,12 @@ class HomeStatusTest {
         assertFalse(contains(result.view, result.refs.cpuUsageValue))
         assertFalse(contains(result.view, result.refs.tempGauge))
 
+        // The dials are in the lead card, which is not one of the grid's own.
         result.refs.setAvailability(true, true)
-        assertEquals(4, cards(result.view).size)
+        assertEquals(3, cards(result.view).size)
         assertTrue(contains(result.view, result.refs.cpuUsageValue))
         assertTrue(contains(result.view, result.refs.tempGauge))
+        assertTrue(contains(result.view, result.refs.fanGauge))
         result.refs.cpuUsageValue.text = "42%"
         result.refs.cpuClusters.visibility = View.VISIBLE
         result.refs.ramValue.text = "51%"
@@ -74,10 +76,13 @@ class HomeStatusTest {
         assertEquals(existing, cards(result.view))
         result.refs.setAvailability(false, true)
         assertEquals(1, cards(result.view).size)
+        assertFalse(contains(result.view, result.refs.tempGauge))
         result.refs.setAvailability(true, false)
         assertEquals(3, cards(result.view).size)
+        assertFalse(contains(result.view, result.refs.tempGauge))
         result.refs.setAvailability(true, true)
-        assertEquals(4, cards(result.view).size)
+        assertEquals(3, cards(result.view).size)
+        assertTrue(contains(result.view, result.refs.tempGauge))
         assertEquals("42%", result.refs.cpuUsageValue.text.toString())
         assertEquals("51%", result.refs.ramValue.text.toString())
         assertEquals(View.VISIBLE, result.refs.cpuClusters.visibility)

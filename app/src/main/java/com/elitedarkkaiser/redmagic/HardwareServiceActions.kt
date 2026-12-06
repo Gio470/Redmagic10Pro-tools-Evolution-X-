@@ -25,6 +25,24 @@ object HardwareServiceActions {
         context.stopService(Intent(context, FanLedService::class.java))
     }
 
+    /**
+     * Brings the LED service back where a light is switched on and it is not up. Nothing else
+     * does after a restart, an update of the app, or the system ending the app, and with the
+     * service go the colour rotation and the switching off with the screen.
+     *
+     * Does nothing while it is running, so it is safe to call wherever that might have happened.
+     * Never throws: called from out of sight, the system may refuse the start.
+     */
+    fun ensureFanLed(context: Context) {
+        if (FanLedService.running) return
+        val wanted = savedFanLedStateStorage(context).enabled ||
+            savedLogoLedStateStorage(context).enabled ||
+            savedShoulderLedStateStorage(context).enabled
+        if (!wanted) return
+        runCatching { startFanLed(context) }
+            .onFailure { android.util.Log.w("RedmagicLed", "The LED service could not be started", it) }
+    }
+
     fun startTriggers(context: Context) {
         context.startService(Intent(context, TriggerRootService::class.java))
     }

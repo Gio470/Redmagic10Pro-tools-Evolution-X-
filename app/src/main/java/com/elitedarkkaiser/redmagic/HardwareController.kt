@@ -1,5 +1,7 @@
 package com.elitedarkkaiser.redmagic
 
+import com.elitedarkkaiser.redmagic.state.LedState
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneLive
 import java.util.concurrent.ConcurrentHashMap
 
 object HardwareController {
@@ -28,6 +30,13 @@ object HardwareController {
     fun writeLogSnapshot(): String = synchronized(writeLog) {
         if (writeLog.isEmpty()) "(no hardware writes recorded yet)"
         else writeLog.joinToString("\n")
+    }
+
+    /** A line of its own in that log, for what explains writes that were not made. */
+    internal fun remark(text: String) {
+        val line = "${stamp()} NOTE       $text"
+        note(line)
+        android.util.Log.i("RedmagicWrite", line)
     }
 
     private fun stamp(): String =
@@ -77,6 +86,8 @@ object HardwareController {
             if (ok) {
                 if (group != null) {
                     recentHardwareWrites.keys.removeAll { it != key && it.startsWith(group) }
+                    // A light has been written to since, so the next all-off is no repeat of the last.
+                    if (group in LED_GROUPS) recentHardwareWrites.remove(LED_ALL_OFF_KEY)
                 }
                 recentHardwareWrites[key] = now
             }
@@ -129,6 +140,7 @@ object HardwareController {
     fun enableFan(enabled: Boolean): Boolean = com.elitedarkkaiser.redmagic.parts.CoolingOverrides.withEnabled(enabled) { forced ->
         if (forced != null) writeFanEffective(forced) else execHardwareWrite(
             "fannode_enable:$enabled", "echo ${if (enabled) 1 else 0} > $FAN_ENABLE", FAN_NODE_GROUP)
+            .also { if (it) PhoneLive.fanSwitched(enabled) }
     }
 
     fun isFanEnabled(): Boolean {
@@ -146,6 +158,7 @@ object HardwareController {
         }
         if (force) recentHardwareWrites.keys.removeAll { it.startsWith(FAN_NODE_GROUP) }
         return execHardwareWrite("fannode_level:$safe", cmds, FAN_NODE_GROUP)
+            .also { if (it) PhoneLive.fanSet(safe) }
     }
 
     fun readFanRpm(): Int? {
@@ -157,10 +170,10 @@ object HardwareController {
     }
 
 
-    // LED effect encoding on NX789J: OEM LightOldData protocol.
-    // Kernel only accepts ≤3-digit hex values; rejects 8-digit zone-prefixed values.
-    // Only the FAN zone (aw22xxx_led on a single matrix) is wired up here; on
-    // RM 10 Pro the logo + shoulder strip aren't exposed via this chip.
+    // LED effect encoding on NX789J: OEM LightOldData protocol. The value is a hex index into the
+    // driver's table of light programs. It takes those below 0x1194 and rejects the 8-digit
+    // zone-prefixed values of newer phones. The fan's ring, the back logo and the shoulder
+    // triggers' lights are all on this one chip, each with an off value of its own.
     private const val FAN_LED_OFF_VALUE = "2"
     /**
      * The low nibble is the colour and the rest is the effect, so a colour works under any of them.
@@ -230,8 +243,10 @@ object HardwareController {
         return if (enabled) {
             val on = fanLedValueFor("steady", 5)
             execHardwareWrite("fan_led_enabled:true", "echo $on > $LED_EFFECT; echo 1 > $LED_CFG", FAN_LED_GROUP)
+                .also { if (it) PhoneLive.fanLedSet(LedState(true, "steady", 5)) }
         } else {
             execHardwareWrite("fan_led_enabled:false", "echo $FAN_LED_OFF_VALUE > $LED_EFFECT; echo 1 > $LED_CFG", FAN_LED_GROUP)
+                .also { if (it) PhoneLive.fanLedOff() }
         }
     }
 
@@ -262,14 +277,22 @@ object HardwareController {
     fun setFanLedEffect(effectName: String, color: Int): Boolean {
         val value = fanLedValueFor(effectName, color)
         return execHardwareWrite("fan_led:$effectName:$color", "echo $value > $LED_EFFECT; echo 1 > $LED_CFG", FAN_LED_GROUP)
+            .also { if (it) PhoneLive.fanLedSet(LedState(true, effectName, color)) }
     }
 
     // The back logo is on the same aw22xxx chip. Its effect value is an index into the driver's
     // program table: steady loads aw_cfg0_N from 0x60, breathe aw_cfg1_N from 0x70 and flash
     // aw_cfg2_N from 0x80 (zte_led.ko cfg_mode_addr; the device tree gives each 14 colours).
-    private const val BACK_LED_OFF_VALUE = "0"  // loads m_led_off.bin (all-zone blank)
+    private const val BACK_LED_OFF_VALUE = "0"  // loads m_led_off.bin, which blanks the logo alone
 
-    internal fun logoLedValue(effectName: String, color: Int): String {
+    /**
+     * The logo's writes overwrite each other as the fan's do, so they are a group for the same
+     * reason: on, off and on again inside two seconds had the last dropped as a repeat of the first.
+     */
+    private const val LOGO_LED_GROUP = "back_led"
+
+    /** Where an effect and colour sit in a table of programs: the logo's, or the triggers'. */
+    private fun rearLedProgram(effectName: String, color: Int): Int {
         val base = when (effectName.lowercase()) {
             "breathe" -> 0x70
             "flashing" -> 0x80
@@ -280,31 +303,104 @@ object HardwareController {
             9 -> 0; 3 -> 1; 4 -> 2; 5 -> 3; 6 -> 4; 7 -> 5; 8 -> 6; 1 -> 7
             else -> 3
         }
-        return "0x" + (base + index).toString(16)
+        return base + index
     }
+
+    internal fun logoLedValue(effectName: String, color: Int): String =
+        "0x" + rearLedProgram(effectName, color).toString(16)
+
+    // The shoulder triggers' lights have a table of their own, 0x1000 above the logo's: steady
+    // loads aw_touch0_N from 0x1060, breathe aw_touch1_N from 0x1070 and flash aw_touch2_N from
+    // 0x1080 (zte_led.ko touch_mode_addr). The stock programs hold the logo's eight colours in
+    // the logo's order. All of it is read out of the RedMagicOS 10.0.15 firmware, where the same
+    // tables give the fan's and the logo's values as they were found on the phone.
+    private const val SHOULDER_LED_TABLE = 0x1000
+    private const val SHOULDER_LED_OFF_VALUE = "3"  // loads touch_led_off.bin
+
+    /** A group for the reason the logo's writes are one. */
+    private const val SHOULDER_LED_GROUP = "shoulder_led"
+
+    internal fun shoulderLedValue(effectName: String, color: Int): String =
+        "0x" + (SHOULDER_LED_TABLE + rearLedProgram(effectName, color)).toString(16)
+
+    /**
+     * What this process last set the triggers' lights to, null for off, and whether it has switched
+     * the logo off since it last lit it.
+     *
+     * The driver lets the chip sleep once nothing is lit, and it counts a trigger program as the
+     * logo's. Read from the driver, not seen on a phone: the logo's off would then put lit triggers
+     * out, and the triggers' own off would leave the chip awake over a dark logo. So each off is
+     * followed by what the other light needs. Until this process has written to a light it does not
+     * know its state, and leaves it alone.
+     */
+    @Volatile private var shoulderLedLit: String? = null
+    @Volatile private var logoLedOff = false
+
+    /** One at a time, so that what a write is told of the other light is still true as it runs. */
+    private val rearLedLock = Any()
+
+    private const val LED_ALL_OFF_KEY = "led_all_off"
+    private val LED_GROUPS = setOf(FAN_LED_GROUP, LOGO_LED_GROUP, SHOULDER_LED_GROUP)
 
     fun setLogoLedEnabled(enabled: Boolean): Boolean {
         return if (enabled) {
-            execHardwareWrite("back_led_enabled:true", "echo ${logoLedValue("steady", 5)} > $LED_EFFECT; echo 1 > $LED_CFG")
+            synchronized(rearLedLock) {
+                execHardwareWrite("back_led_enabled:true", "echo ${logoLedValue("steady", 5)} > $LED_EFFECT; echo 1 > $LED_CFG", LOGO_LED_GROUP)
+                    .also { if (it) logoLedOff = false }
+            }.also { if (it) PhoneLive.logoLedSet(LedState(true, "steady", 5)) }
         } else {
-            execHardwareWrite("back_led_enabled:false", "echo $BACK_LED_OFF_VALUE > $LED_EFFECT; echo 1 > $LED_CFG")
+            synchronized(rearLedLock) {
+                val triggers = shoulderLedLit?.let { "; echo $it > $LED_EFFECT" } ?: ""
+                execHardwareWrite("back_led_enabled:false", "echo $BACK_LED_OFF_VALUE > $LED_EFFECT$triggers; echo 1 > $LED_CFG", LOGO_LED_GROUP)
+                    .also { if (it) logoLedOff = true }
+            }.also { if (it) PhoneLive.logoLedOff() }
         }
     }
 
     fun setLogoLedEffect(effectName: String, color: Int): Boolean {
         val value = logoLedValue(effectName, color)
-        return execHardwareWrite("back_led:$effectName:$color", "echo $value > $LED_EFFECT; echo 1 > $LED_CFG")
+        return synchronized(rearLedLock) {
+            execHardwareWrite("back_led:$effectName:$color", "echo $value > $LED_EFFECT; echo 1 > $LED_CFG", LOGO_LED_GROUP)
+                .also { if (it) logoLedOff = false }
+        }.also { if (it) PhoneLive.logoLedSet(LedState(true, effectName, color)) }
     }
 
+    /** On is the light's own default; a chosen look goes through [setShoulderLedEffect]. */
     fun setShoulderLedEnabled(enabled: Boolean): Boolean {
-        // No dedicated shoulder LED strip on RM 10 Pro. No-op.
-        return true
+        if (enabled) return setShoulderLedEffect("breathe", 8)
+        return synchronized(rearLedLock) {
+            val logo = if (logoLedOff) "; echo $BACK_LED_OFF_VALUE > $LED_EFFECT" else ""
+            execHardwareWrite("shoulder_led_enabled:false", "echo $SHOULDER_LED_OFF_VALUE > $LED_EFFECT$logo; echo 1 > $LED_CFG", SHOULDER_LED_GROUP)
+                .also { if (it) shoulderLedLit = null }
+        }.also { if (it) PhoneLive.shoulderLedOff() }
     }
 
-    fun setShoulderLedEffect(effectName: String, color: Int): Boolean = true
+    fun setShoulderLedEffect(effectName: String, color: Int): Boolean {
+        val value = shoulderLedValue(effectName, color)
+        return synchronized(rearLedLock) {
+            execHardwareWrite("shoulder_led:$effectName:$color", "echo $value > $LED_EFFECT; echo 1 > $LED_CFG", SHOULDER_LED_GROUP)
+                .also { if (it) shoulderLedLit = value }
+        }.also { if (it) PhoneLive.shoulderLedSet(LedState(true, effectName, color)) }
+    }
 
+    /** Fan, triggers and logo, the logo last: its off is the one that lets the chip sleep. */
     fun turnOffAllLeds(): Boolean {
-        return execHardwareWrite("led_all_off", "echo $FAN_LED_OFF_VALUE > $LED_EFFECT; echo 1 > $LED_CFG")
+        return synchronized(rearLedLock) {
+            execHardwareWrite(
+                LED_ALL_OFF_KEY,
+                "echo $FAN_LED_OFF_VALUE > $LED_EFFECT; echo $SHOULDER_LED_OFF_VALUE > $LED_EFFECT; " +
+                    "echo $BACK_LED_OFF_VALUE > $LED_EFFECT; echo 1 > $LED_CFG"
+            ).also {
+                if (it) {
+                    shoulderLedLit = null
+                    logoLedOff = true
+                    // Whatever lit a light before this has been undone, so it is no repeat to light it again.
+                    recentHardwareWrites.keys.removeAll { key ->
+                        key.startsWith(FAN_LED_GROUP) || key.startsWith(LOGO_LED_GROUP) || key.startsWith(SHOULDER_LED_GROUP)
+                    }
+                }
+            }
+        }.also { if (it) { PhoneLive.fanLedOff(); PhoneLive.logoLedOff(); PhoneLive.shoulderLedOff() } }
     }
 
     fun enableTriggers(): Boolean {

@@ -29,7 +29,7 @@ class GameModeService : Service() {
 
                     if (gameModeActiveFor != null) {
                         restoreNormalProfile()
-                        setGameModeLedOverrideActiveStorage(this@GameModeService, false)
+                        LedOwnership.gameModeHasLights = false
                         gameModeActiveFor = null
                     }
 
@@ -54,7 +54,7 @@ class GameModeService : Service() {
                 if (!currentPkg.isNullOrBlank() && tracked.contains(currentPkg)) {
                     if (gameModeActiveFor != currentPkg) {
                         gameModeActiveFor = currentPkg
-                        setGameModeLedOverrideActiveStorage(this@GameModeService, true)
+                        LedOwnership.gameModeHasLights = true
                         applyGameModeProfile()
                     } else if (
                         gameModeApplyPendingFor == currentPkg &&
@@ -65,7 +65,7 @@ class GameModeService : Service() {
                 } else if (!currentPkg.isNullOrBlank()) {
                     if (gameModeActiveFor != null) {
                         restoreNormalProfile()
-                        setGameModeLedOverrideActiveStorage(this@GameModeService, false)
+                        LedOwnership.gameModeHasLights = false
                         gameModeActiveFor = null
                     }
                 }
@@ -117,7 +117,7 @@ class GameModeService : Service() {
 
         if (gameModeActiveFor != currentPkg) {
             gameModeActiveFor = currentPkg
-            setGameModeLedOverrideActiveStorage(this, true)
+            LedOwnership.gameModeHasLights = true
             applyGameModeProfile()
         } else if (
             gameModeApplyPendingFor == currentPkg &&
@@ -135,7 +135,7 @@ class GameModeService : Service() {
 
         if (gameModeActiveFor != null) {
             restoreNormalProfile()
-            setGameModeLedOverrideActiveStorage(this, false)
+            LedOwnership.gameModeHasLights = false
             gameModeActiveFor = null
         }
         super.onDestroy()
@@ -260,7 +260,6 @@ class GameModeService : Service() {
             }
 
             if (shoulderLedEnabled) {
-                HardwareController.setShoulderLedEnabled(true)
                 HardwareController.setShoulderLedEffect(shoulderLedEffect, shoulderLedColor)
             } else {
                 HardwareController.setShoulderLedEnabled(false)
@@ -287,11 +286,12 @@ class GameModeService : Service() {
         val fanLedEffect = prefs.getString("fan_led_effect", "steady") ?: "steady"
         val fanLedColor = prefs.getInt("fan_led_color", 5)
 
-        val logoLedEnabled = prefs.getBoolean("logo_led_enabled", true)
+        // Off where they were never switched on, as their cards show them.
+        val logoLedEnabled = prefs.getBoolean("logo_led_enabled", false)
         val logoLedEffect = prefs.getString("logo_led_effect", "steady") ?: "steady"
         val logoLedColor = prefs.getInt("logo_led_color", 1)
 
-        val shoulderLedEnabled = prefs.getBoolean("shoulder_led_enabled", true)
+        val shoulderLedEnabled = prefs.getBoolean("shoulder_led_enabled", false)
         val shoulderLedEffect = prefs.getString("shoulder_led_effect", "breathe") ?: "breathe"
         val shoulderLedColor = prefs.getInt("shoulder_led_color", 8)
 
@@ -305,7 +305,12 @@ class GameModeService : Service() {
             if (LedPreview.isActive) return
 
             if (fanLedEnabled) {
-                if (fanLedEffect.startsWith("preset:")) {
+                if (fanLedColor == FanLedCycle.CYCLE_COLOR) {
+                    // Not a colour to write, which is what this did, and red is what came of it.
+                    // The LED service runs the rotation, and carries on with it by itself once the
+                    // game has let go of the lights.
+                    HardwareServiceActions.ensureFanLed(this@GameModeService)
+                } else if (fanLedEffect.startsWith("preset:")) {
                     HardwareController.setFanLedStockPreset(fanLedEffect.removePrefix("preset:"))
                 } else {
                     HardwareController.setFanLedEffect(fanLedEffect, fanLedColor)
@@ -322,7 +327,6 @@ class GameModeService : Service() {
             }
 
             if (shoulderLedEnabled) {
-                HardwareController.setShoulderLedEnabled(true)
                 HardwareController.setShoulderLedEffect(shoulderLedEffect, shoulderLedColor)
             } else {
                 HardwareController.setShoulderLedEnabled(false)

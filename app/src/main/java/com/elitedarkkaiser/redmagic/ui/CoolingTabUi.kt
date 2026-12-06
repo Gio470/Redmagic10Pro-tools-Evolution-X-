@@ -6,6 +6,8 @@ import android.widget.CompoundButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.elitedarkkaiser.redmagic.HardwareController
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneHero
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneScene
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.roundToInt
 
@@ -316,6 +318,8 @@ object CoolingTabUi {
             glyph = Icons.FAN,
             supporting = "Fan speed and fan curve"
         ).apply {
+            // The fan itself, turning as fast as the slider under it has the real one going.
+            PhoneHero.preview(context, PhoneScene.Shot.FAN)?.let { addView(it.view) }
             addView(fanLevelBlock)
         }
 

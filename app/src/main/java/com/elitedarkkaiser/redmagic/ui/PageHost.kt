@@ -1,6 +1,9 @@
 package com.elitedarkkaiser.redmagic.ui
 
+import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
+import android.content.res.Configuration
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -127,6 +130,7 @@ object PageHost {
             )
         }
         val title = hoistTitle(content)
+        val pinned = findPinned(content)
         // Share one scrolling app bar across every detail page, including pages with their own
         // app list. Nested scrolling keeps the list virtualized and gives it the space released
         // by the title, without moving filters or controls into a second scrolling container.
@@ -135,9 +139,17 @@ object PageHost {
             elevation = 0f
             stateListAnimator = null
             setLiftOnScroll(false)
-            addView(titleBar(activity, m3, title), AppBarLayout.LayoutParams(
+            val bar = titleBar(activity, m3, title)
+            addView(bar, AppBarLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { scrollFlags = AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL })
+            if (pinned != null) {
+                val holder = PinnedHolder(activity, m3, pinned, bar)
+                addView(holder, AppBarLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ))
+                holder.fit(activity.resources.configuration)
+            }
         }
         column.addView(appBar, CoordinatorLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
@@ -449,6 +461,60 @@ object PageHost {
         return text
     }
 
+    /** What [content], or anything in it, has asked to have kept still. See [M3Dialog.pin]. */
+    private fun findPinned(content: View): View? {
+        (content.getTag(com.elitedarkkaiser.redmagic.R.id.page_pinned) as? View)?.let { return it }
+        if (content is ViewGroup) {
+            for (i in 0 until content.childCount) findPinned(content.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * Holds what a page keeps under its title, on the page's own gutter.
+     *
+     * On a screen with the height to give a strip of it up for good, it stays still: [title]
+     * scrolls away from over it, and the rest of the page from under it. On a shorter one, as a
+     * phone turned on its side is, it goes with the page like anything else on it.
+     */
+    @SuppressLint("ViewConstructor")
+    private class PinnedHolder(
+        context: Context, private val m3: M3, pinned: View, private val title: View,
+    ) : FrameLayout(context) {
+        init {
+            setPadding(m3.dp(M3.Space.md), 0, m3.dp(M3.Space.md), m3.dp(M3.Space.xs))
+            // It may still be on the page this content was last shown as.
+            (pinned.parent as? ViewGroup)?.removeView(pinned)
+            addView(pinned, LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        }
+
+        override fun onConfigurationChanged(newConfig: Configuration) {
+            super.onConfigurationChanged(newConfig)
+            fit(newConfig)
+        }
+
+        /** For once this and the title are both in the app bar, and whenever the screen changes. */
+        fun fit(config: Configuration) {
+            val still = config.screenHeightDp >= MIN_PINNED_SCREEN_DP
+            // Held still, it keeps the last of the title's own space over it, or it would end up
+            // against the top of the screen.
+            title.minimumHeight = if (still) m3.dp(PINNED_TOP_DP) else 0
+            scrolls(title, AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or
+                if (still) AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED else 0)
+            scrolls(this, if (still) AppBarLayout.LayoutParams.SCROLL_FLAG_NO_SCROLL
+                else AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL)
+        }
+
+        private fun scrolls(view: View, flags: Int) {
+            val params = view.layoutParams as? AppBarLayout.LayoutParams ?: return
+            if (params.scrollFlags == flags) return
+            params.scrollFlags = flags
+            view.layoutParams = params
+        }
+    }
+
     private fun findHeadline(view: View): TextView? {
         if (view.tag === M3Dialog.Headline) return view as? TextView
         if (view is ViewGroup) {
@@ -487,6 +553,12 @@ object PageHost {
      * supposed to improve on and would otherwise just relocate.
      */
     private const val ROW_GAP_DP = 16
+
+    /** The shortest screen a page still holds anything still on. */
+    private const val MIN_PINNED_SCREEN_DP = 480
+
+    /** How far under the top of the page a pinned view comes to rest. */
+    private const val PINNED_TOP_DP = 12
 
     /**
      * Going back: what the closing page uncovers slides in from the left on the same Motion

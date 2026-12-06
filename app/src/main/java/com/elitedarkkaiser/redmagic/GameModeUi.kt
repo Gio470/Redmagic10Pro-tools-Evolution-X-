@@ -9,6 +9,8 @@ import com.elitedarkkaiser.redmagic.ui.Icons
 import com.elitedarkkaiser.redmagic.ui.LedZoneEditor
 import com.elitedarkkaiser.redmagic.ui.M3
 import com.elitedarkkaiser.redmagic.ui.M3Dialog
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneHero
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneScene
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.roundToInt
 
@@ -18,15 +20,22 @@ internal object GameModeUi {
         val m3 = M3(activity)
         var profile = current
         val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        fun fanLed() = LedState(profile.fanLedEnabled, profile.fanLedEffect, profile.fanLedColor)
+        fun logoLed() = LedState(profile.logoLedEnabled, profile.logoLedEffect, profile.logoLedColor)
+        fun triggerLed() = LedState(profile.shoulderLedEnabled, profile.shoulderLedEffect, profile.shoulderLedColor)
         val preview = LedPreview.bind(content, { MasterSwitches.gameModeEnabled(activity) }) {
-            mapOf(LiveLedPreview.Zone.FAN to LedState(profile.fanLedEnabled, profile.fanLedEffect, profile.fanLedColor),
-                LiveLedPreview.Zone.LOGO to LedState(profile.logoLedEnabled, profile.logoLedEffect, profile.logoLedColor))
+            mapOf(LiveLedPreview.Zone.FAN to fanLed(), LiveLedPreview.Zone.LOGO to logoLed(),
+                LiveLedPreview.Zone.SHOULDER to triggerLed())
         }
-        fun publish(next: GameModeProfile) {
+        // The phone lit as the profile has it, kept in sight over the page.
+        val phone = PhoneHero.profile(activity)?.also { M3Dialog.pin(content, it.view) }
+        phone?.show(fanLed(), logoLed(), triggerLed())
+        fun publish(next: GameModeProfile, changed: PhoneScene.Shot? = null) {
             if (profile == next) return
             profile = next
             onChanged(profile)
             preview()
+            phone?.show(fanLed(), logoLed(), triggerLed(), changed)
         }
         content.addView(M3Dialog.body(activity, "Used while a selected game is open. Changes save automatically."))
         val levelLabel = TextView(activity).apply {
@@ -60,11 +69,18 @@ internal object GameModeUi {
         fanEnabled(profile.fanEnabled)
         content.addView(LedZoneEditor.create(activity, "Fan LED",
             LedState(profile.fanLedEnabled, profile.fanLedEffect, profile.fanLedColor), fan = true) {
-            publish(profile.copy(fanLedEnabled = it.enabled, fanLedEffect = it.effect, fanLedColor = it.color))
+            publish(profile.copy(fanLedEnabled = it.enabled, fanLedEffect = it.effect, fanLedColor = it.color),
+                PhoneScene.Shot.FAN)
         })
         content.addView(LedZoneEditor.create(activity, "Logo LED",
             LedState(profile.logoLedEnabled, profile.logoLedEffect, profile.logoLedColor)) {
-            publish(profile.copy(logoLedEnabled = it.enabled, logoLedEffect = it.effect, logoLedColor = it.color))
+            publish(profile.copy(logoLedEnabled = it.enabled, logoLedEffect = it.effect, logoLedColor = it.color),
+                PhoneScene.Shot.LOGO)
+        })
+        content.addView(LedZoneEditor.create(activity, "Trigger LED",
+            LedState(profile.shoulderLedEnabled, profile.shoulderLedEffect, profile.shoulderLedColor)) {
+            publish(profile.copy(shoulderLedEnabled = it.enabled, shoulderLedEffect = it.effect, shoulderLedColor = it.color),
+                PhoneScene.Shot.TRIGGER)
         })
         return content
     }

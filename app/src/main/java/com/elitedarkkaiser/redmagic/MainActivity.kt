@@ -103,6 +103,8 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
     private var logoLedColor = 1
 
     private var shoulderLedEnabled = false
+    private var shoulderLedEffect = "breathe"
+    private var shoulderLedColor = 8
 
     // Material You: sampled from this Activity's theme, which RedMagicApplication has already
     // recolored with wallpaper-derived tones on Android 12+ (falls back to the seed palette in
@@ -451,11 +453,17 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                 logoLedColor = state.color
             },
             applySavedShoulderLedStateOnLaunch = {
-                shoulderLedEnabled = savedShoulderLedStateStorage(this).enabled
+                val state = savedShoulderLedStateStorage(this)
+                shoulderLedEnabled = state.enabled
+                shoulderLedEffect = state.effect
+                shoulderLedColor = state.color
             },
             setUseFahrenheit = { value -> useFahrenheit = value },
             isUseFahrenheitSaved = { isUseFahrenheitStorage(this) }
         )
+        // Opening the app writes nothing to the lights itself, but the service that keeps them may
+        // have been ended since they were set.
+        HardwareServiceActions.ensureFanLed(this)
 
         val result = MainUiLauncher.launch(
             activity = this,
@@ -598,6 +606,14 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         }
     }
 
+    private fun applyShoulderLedPreviewIfEnabled() {
+        if (shoulderLedEnabled) {
+            HardwareController.setShoulderLedEffect(shoulderLedEffect, shoulderLedColor)
+        } else {
+            HardwareController.setShoulderLedEnabled(false)
+        }
+    }
+
     /** Hardware, which is now all of it: cooling, the Magic Key and triggers, and lighting. */
     private fun createHardwareTab(): LinearLayout {
         val container = scrollTabContainer()
@@ -713,10 +729,20 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                         HardwareServiceActions.startFanLed(this)
                     else HardwareServiceActions.stopFanLed(this)
                 },
+                getShoulderLedEnabled = { shoulderLedEnabled },
+                setShoulderLedEnabled = { enabled ->
+                    shoulderLedEnabled = enabled
+                    saveShoulderLedStateStorage(this, LedState(enabled, shoulderLedEffect, shoulderLedColor))
+                    applyShoulderLedPreviewIfEnabled()
+                    if (fanLedEnabled || logoLedEnabled || shoulderLedEnabled)
+                        HardwareServiceActions.startFanLed(this)
+                    else HardwareServiceActions.stopFanLed(this)
+                },
                 getGameModeEnabled = { MasterSwitches.gameModeEnabled(this) },
                 setGameModeEnabled = { MasterSwitches.setGameModeEnabled(this, it) },
                 showFanLedDialog = { showFanLedDialog() },
                 showLogoLedDialog = { showLogoLedDialog() },
+                showShoulderLedDialog = { showShoulderLedDialog() },
                 showGameModeAppPicker = { showGamePickerDialogUI(this) {} },
                 gameModeEditor = {
                     GameModeUi.editor(this, getSavedGameModeProfileStorage(this)) { profile ->
@@ -842,6 +868,21 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                 logoLedColor = state.color
                 saveLogoLedStateStorage(this, LedState(logoLedEnabled, logoLedEffect, logoLedColor))
                 applyLogoLedPreviewIfEnabled()
+            },
+            onClosed = {
+                if (fanLedEnabled || logoLedEnabled || shoulderLedEnabled)
+                    HardwareServiceActions.startFanLed(this)
+                else HardwareServiceActions.stopFanLed(this)
+            })
+    }
+
+    private fun showShoulderLedDialog() {
+        ShoulderLedDialogUi.show(this, LedState(shoulderLedEnabled, shoulderLedEffect, shoulderLedColor),
+            onChanged = { state ->
+                shoulderLedEffect = state.effect
+                shoulderLedColor = state.color
+                saveShoulderLedStateStorage(this, LedState(shoulderLedEnabled, shoulderLedEffect, shoulderLedColor))
+                applyShoulderLedPreviewIfEnabled()
             },
             onClosed = {
                 if (fanLedEnabled || logoLedEnabled || shoulderLedEnabled)

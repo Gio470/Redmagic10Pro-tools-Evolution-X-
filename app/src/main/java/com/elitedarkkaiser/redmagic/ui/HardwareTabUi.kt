@@ -11,6 +11,8 @@ import android.widget.Toast
 import com.elitedarkkaiser.redmagic.HapticStrength
 import com.elitedarkkaiser.redmagic.HardwareController
 import com.elitedarkkaiser.redmagic.MasterSwitches
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneHero
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneScene
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.roundToInt
 
@@ -153,6 +155,8 @@ object HardwareTabUi {
             glyph = Icons.MAGIC_KEY,
             supporting = "Choose what the side slider does"
         ).apply {
+            // The key on the phone's side, which slides when the real one is pushed.
+            PhoneHero.preview(activity, PhoneScene.Shot.KEY)?.let { addView(it.view) }
             deps.magicKeyOptions?.let { addView(it()) }
             MAGIC_KEY_ACTIONS.forEach { action ->
                 val tick = TextView(activity).apply {

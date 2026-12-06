@@ -13,7 +13,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [31], application = Application::class)
 class LightingControlsTest {
-    @Test fun hardwareHasFiveIndependentLightingCardsWithTheirOwnMasters() {
+    @Test fun hardwareHasSixIndependentLightingCardsWithTheirOwnMasters() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         activity.setTheme(com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar)
         var calls = false
@@ -21,12 +21,15 @@ class LightingControlsTest {
         var game = false
         var fan = false
         var logo = false
+        var triggers = false
         var opened = ""
         val deps = LightingTabDeps(
             scrollTabContainer = { LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL } },
             getFanLedEnabled = { fan }, setFanLedEnabled = { fan = it },
             getLogoLedEnabled = { logo }, setLogoLedEnabled = { logo = it },
+            getShoulderLedEnabled = { triggers }, setShoulderLedEnabled = { triggers = it },
             showFanLedDialog = { opened = "fan" }, showLogoLedDialog = { opened = "logo" },
+            showShoulderLedDialog = { opened = "triggers" },
             getGameModeEnabled = { game }, setGameModeEnabled = { game = it },
             showGameModeAppPicker = {}, gameModeEditor = { LinearLayout(activity) }, gameModeAppsSummary = { "No apps selected" },
             getChargingLedEnabled = { charging }, setChargingLedEnabled = { charging = it },
@@ -40,7 +43,7 @@ class LightingControlsTest {
             .filterIsInstance<SwitchSection>()
         assertEquals(listOf("Game Mode", "Call lighting", "Charging"), sections.map { it.title })
         val cards = result.lightCards + sections.map { SectionPages.item(activity, SectionPages.entry(it)) }
-        assertEquals(listOf("Fan LED", "Logo LED", "Game Mode", "Call lighting", "Charging"), cards.map { it.title })
+        assertEquals(listOf("Fan LED", "Logo LED", "Trigger LED", "Game Mode", "Call lighting", "Charging"), cards.map { it.title })
         assertTrue(cards.all { it.master != null })
         assertTrue(cards.all { it.onClick != null })
         assertFalse(cards.any { it.title == "LED zones" })
@@ -51,6 +54,9 @@ class LightingControlsTest {
         assertFalse(logo)
         card("Logo LED").master!!.write(true)
         assertTrue(logo)
+        assertFalse(triggers)
+        card("Trigger LED").master!!.write(true)
+        assertTrue(triggers)
         card("Game Mode").master!!.write(true)
         assertTrue(game)
         card("Call lighting").master!!.write(true)
@@ -62,6 +68,8 @@ class LightingControlsTest {
         assertEquals("fan", opened)
         card("Logo LED").onClick!!.invoke()
         assertEquals("logo", opened)
+        card("Trigger LED").onClick!!.invoke()
+        assertEquals("triggers", opened)
         card("Fan LED").master!!.write(false)
         assertFalse(fan)
         assertTrue(logo)

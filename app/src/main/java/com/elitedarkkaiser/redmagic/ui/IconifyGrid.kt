@@ -45,6 +45,11 @@ object IconifyGrid {
         val status: (() -> String?)? = null,
         /** Anything more a wide card shows under its title: a meter, chips, a bar. */
         val extra: ((Context) -> View)? = null,
+        /**
+         * A card that is not built from the rest of this: given the corners its place in the group
+         * leaves it, it returns the view to put there. It takes a whole row.
+         */
+        val card: ((Context, FloatArray) -> View)? = null,
         /** Last, so a trailing lambda is the click. */
         val onClick: (() -> Unit)? = null
     )
@@ -162,14 +167,14 @@ object IconifyGrid {
             val rows = mutableListOf<List<Item>>()
             var pending: Item? = null
             members.forEach { item ->
-                if (item.wide || item.hero) {
+                if (item.wide || item.hero || item.card != null) {
                     pending?.let { rows += listOf(it) }
                     pending = null
                     rows += listOf(item)
                 } else if (pending == null) {
                     pending = item
                 } else {
-                    rows += listOf(pending!!, item)
+                    rows += listOf(pending, item)
                     pending = null
                 }
             }
@@ -190,7 +195,7 @@ object IconifyGrid {
                     val br = corner(bottom, right); val bl = corner(bottom, left)
                     val radii = floatArrayOf(tl, tl, tr, tr, br, br, bl, bl)
                     // A card alone on its row takes it whole, even if it was meant as a half.
-                    val card = ExpressiveCard(context,
+                    val card = item.card?.invoke(context, radii) ?: ExpressiveCard(context,
                         if (row.size == 1 && !item.wide && !item.hero) item.copy(wide = true) else item, radii)
                     rowView.addView(card, LinearLayout.LayoutParams(
                         0,

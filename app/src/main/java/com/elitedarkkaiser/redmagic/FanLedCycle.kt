@@ -13,6 +13,12 @@ object FanLedCycle {
      */
     const val CYCLE_COLOR = -2
 
+    /**
+     * True while the Fan LED page is open. What is picked there shows on the fan whoever has the
+     * lights just then, and the rotation has to be told so: a single colour is simply written.
+     */
+    @Volatile var picking = false
+
     private const val KEY_COLORS = "fan_led_cycle_colors"
     private const val KEY_SPEED_MS = "fan_led_cycle_speed_ms"
 

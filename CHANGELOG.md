@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.2.0 (2026-12-05)
+
+### New
+
+- **3D phone**: a model of the RedMagic 10 Pro with its fan turning as the real one does, its
+  lights lit as they are, and its Magic Key where it sits. Drag to turn it, use two fingers to zoom
+  and move it, and tap to reset it or switch views.
+- **Home** now opens with the phone, beside the temperature and fan dials and what each light is
+  set to. Tap it to go to Hardware.
+- **Trigger LED**: colours and animations for the shoulder trigger lights, with its own card in
+  Lighting. Game Mode, Call lighting and Charging can set them too.
+- **Live previews**: the Fan, Logo and Trigger LED pages, and the Game Mode, Call lighting and
+  Charging pages, show the phone lit as you set it, kept at the top while you scroll. Cooling shows
+  the fan at the chosen speed, and the Magic Key page shows the key moving when you push it.
+
+### Changed
+
+- Signed with this project's own key instead of the public AOSP test key. Uninstall the old version
+  once before installing this one. Its settings are not kept.
+- The fan LED colour rotation stops while the screen is off and starts again when it comes on.
+- Screen readers can read the temperature and fan dials.
+
+### Fixed
+
+- On Android 15, auto fan control and the lights are no longer stopped after six hours in the
+  background, and they can start at boot.
+- The lights come back after a restart, an app update, or Android closing the app.
+- The colour rotation carries on after a game, a call or charging gives the lights back, instead of
+  stopping for good.
+- Game Mode no longer turns the fan LED red when the colour rotation is chosen.
+- An app update or crash during a game no longer blocks the normal lights afterwards.
+- Leaving a game no longer turns on the logo LED when it was never switched on.
+- Turning the logo LED on, off and on again quickly no longer loses the last change.
+- The Fan LED page can show the colour rotation while charging, and the charging lights come back
+  when you close it.
+
 ## 2.0.1 (2026-12-03)
 
 ### Changed

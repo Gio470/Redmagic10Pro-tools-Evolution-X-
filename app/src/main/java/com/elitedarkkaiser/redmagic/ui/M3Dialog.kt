@@ -394,6 +394,16 @@ object M3Dialog {
     }
 
     /**
+     * Has [view] kept still at the top of the page [content] is shown as: under the title, in
+     * sight while everything else scrolls beneath it. For a preview of what the page's controls
+     * set, which is no use once they have scrolled it away. [view] does not go inside [content];
+     * [PageHost] puts it in place each time the page opens.
+     */
+    fun pin(content: View, view: View) {
+        content.setTag(com.elitedarkkaiser.redmagic.R.id.page_pinned, view)
+    }
+
+    /**
      * The view a page scrolls by: one marked with [scrollsUnderBar] if there is one, otherwise the
      * first vertical scroller in the panel. A horizontal one -- a row of chips -- never counts.
      */

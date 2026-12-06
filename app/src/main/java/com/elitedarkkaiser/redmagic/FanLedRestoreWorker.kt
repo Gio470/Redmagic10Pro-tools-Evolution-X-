@@ -20,10 +20,12 @@ class FanLedRestoreWorker(
         val color = prefs.getInt("fan_led_color", 5)
 
         return try {
-            val ok = if (enabled) {
-                HardwareController.setFanLedEffect(effect, color)
-            } else {
-                HardwareController.setFanLedEnabled(false)
+            val ok = when {
+                !enabled -> HardwareController.setFanLedEnabled(false)
+                // Not a colour to write. The LED service runs the rotation, and whoever asked for
+                // this restore has started it.
+                color == FanLedCycle.CYCLE_COLOR -> true
+                else -> HardwareController.setFanLedEffect(effect, color)
             }
 
             if (ok) Result.success() else Result.retry()

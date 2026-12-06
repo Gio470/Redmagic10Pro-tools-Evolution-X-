@@ -21,6 +21,8 @@ class BootReceiver : BroadcastReceiver() {
         QuickControls.sync(context)
 
         HardwareServiceActions.startChargingMode(context)
+        // The lights that were on come back on, and the colour rotation starts again.
+        HardwareServiceActions.ensureFanLed(context)
         if (CallLightingState.isEnabled(context)) {
             HardwareServiceActions.startCallLighting(context)
         }

@@ -16,7 +16,6 @@
     </queries>
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
@@ -80,15 +79,23 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
+        <!-- Not dataSync, which these two were: from Android 15 that type is ended after six hours
+             out of sight, the whole app with it, and may not be started at boot. -->
         <service
             android:name=".AutoFanService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled automatic fan speed control from the device temperature" />
+        </service>
 
         <service
             android:name=".FanLedService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled fan, logo and trigger lighting, kept applied and animated while the screen is on" />
+        </service>
 
     
         <receiver android:name=".parts.PartsAlarmReceiver" android:exported="false" />

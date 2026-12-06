@@ -15,6 +15,8 @@ import com.elitedarkkaiser.redmagic.ui.ChoiceGroup
 import com.elitedarkkaiser.redmagic.ui.Icons
 import com.elitedarkkaiser.redmagic.ui.LightingTabUi
 import com.elitedarkkaiser.redmagic.state.LedState
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneHero
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneScene
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.roundToInt
 
@@ -47,6 +49,8 @@ internal object FanLedDialogUi {
             m3.styleText(this, M3.Type.bodyMedium, m3.onSurfaceVariant)
         }
         var dialogRefresh: (() -> Unit)? = null
+        // The phone's fan, lit the way it is being set here whether or not the light is switched on.
+        val preview = PhoneHero.preview(activity, PhoneScene.Shot.FAN)
         fun publish() {
             saveState()
             applyPreviewIfEnabled()
@@ -217,6 +221,7 @@ internal object FanLedDialogUi {
                 val ms = raw.roundToInt()
                 FanLedCycle.setSpeedMs(activity, ms)
                 speedLabel.text = "Speed: ${"%.1f".format(ms / 1000f)}s"
+                preview?.fanLed(LedState(true, currentEffect(), currentColor()), FanLedCycle.colors(activity), ms)
                 publish()
             }
         )
@@ -272,6 +277,8 @@ internal object FanLedDialogUi {
 
         val panel = M3Dialog.panel(activity).apply {
             addView(M3Dialog.header(activity, title, subtitle, Icons.FAN))
+            // Kept in sight over the page, which is longer than the screen.
+            preview?.let { M3Dialog.pin(this, it.view) }
             addView(selectionLabel)
             addView(m3.insetGroup("Animation").apply {
                 addView(effectsRow)
@@ -287,6 +294,18 @@ internal object FanLedDialogUi {
                 }
             })
         }
+
+        // By the page being on screen, not by its closing: a page that goes with its Activity is
+        // never told it closed.
+        if (cycleSupported) panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { FanLedCycle.picking = true }
+            override fun onViewDetachedFromWindow(v: View) {
+                FanLedCycle.picking = false
+                // A rotation tried out while charging had the lights stops with the page. Charging's
+                // own go back on, rather than the fan staying on whichever colour it had reached.
+                if (cycling() && ChargingLedState.isActive(activity)) ChargingLedState.applyChargingProfile(activity)
+            }
+        })
 
         lateinit var dialog: com.elitedarkkaiser.redmagic.ui.Panel
 
@@ -325,6 +344,7 @@ internal object FanLedDialogUi {
 
         fun refreshUi() {
             selectionLabel.text = LightingTabUi.summary(LedState(true, currentEffect(), currentColor()), fan = true)
+            preview?.fanLed(LedState(true, currentEffect(), currentColor()), cycleColors, FanLedCycle.speedMs(activity))
             repaint()
             updateColorDots()
             cycleSwatch.setSwatch(cycleColors.mapNotNull { paletteHex[it] }, cycling())

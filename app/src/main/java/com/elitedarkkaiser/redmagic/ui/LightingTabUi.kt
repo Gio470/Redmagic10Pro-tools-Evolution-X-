@@ -12,7 +12,7 @@ import com.elitedarkkaiser.redmagic.state.LedState
 import com.elitedarkkaiser.redmagic.storage.AppPrefs
 import com.google.android.material.materialswitch.MaterialSwitch
 
-/** Five independent Hardware cards; each feature owns its master switch and preview. */
+/** Six independent Hardware cards; each feature owns its master switch and preview. */
 object LightingTabUi {
     data class Result(val view: LinearLayout, val lightCards: List<IconifyGrid.Item>)
 
@@ -100,14 +100,17 @@ object LightingTabUi {
             }
         })
 
-        // The two lights open their pickers directly, without another settings page in between.
+        // The three lights open their pickers directly, without another settings page in between.
         val lights = listOf(
             IconifyGrid.Item("Fan LED", "Fan colours and light patterns", Icons.FAN,
                 master = IconifyGrid.Master(read = deps.getFanLedEnabled, write = deps.setFanLedEnabled),
                 onClick = deps.showFanLedDialog),
             IconifyGrid.Item("Logo LED", "Rear logo colours and light patterns", Icons.LOGO,
                 master = IconifyGrid.Master(read = deps.getLogoLedEnabled, write = deps.setLogoLedEnabled),
-                onClick = deps.showLogoLedDialog)
+                onClick = deps.showLogoLedDialog),
+            IconifyGrid.Item("Trigger LED", "Shoulder trigger colours and light patterns", Icons.LED,
+                master = IconifyGrid.Master(read = deps.getShoulderLedEnabled, write = deps.setShoulderLedEnabled),
+                onClick = deps.showShoulderLedDialog)
         )
         m3.connectRows(container)
         m3.tintWidgets(container)

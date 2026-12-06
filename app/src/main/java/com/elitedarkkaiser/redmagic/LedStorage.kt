@@ -49,3 +49,12 @@ fun savedShoulderLedStateStorage(context: Context): LedState {
     )
 }
 
+fun saveShoulderLedStateStorage(context: Context, state: LedState) {
+    context.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+        .edit()
+        .putBoolean(AppPrefs.SHOULDER_LED_ENABLED, state.enabled)
+        .putString(AppPrefs.SHOULDER_LED_EFFECT, state.effect)
+        .putInt(AppPrefs.SHOULDER_LED_COLOR, state.color)
+        .commit()
+}
+

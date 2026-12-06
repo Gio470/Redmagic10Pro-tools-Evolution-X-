@@ -18,6 +18,10 @@ class FanLedService : Service() {
     companion object {
         private const val CHANNEL_ID = "fan_led_service_channel"
         private const val NOTIF_ID = 1102
+
+        /** Whether it is up, for whoever would start it only to have it write everything again. */
+        @Volatile var running = false
+            private set
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -48,6 +52,7 @@ class FanLedService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         ChargingLedRecovery.repairStaleChargingOwnership(this)
         createNotificationChannel()
         startForeground(NOTIF_ID, buildNotification("Keeping your LED settings applied"))
@@ -61,6 +66,7 @@ class FanLedService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         try {
             unregisterReceiver(screenReceiver)
         } catch (_: Throwable) {
@@ -84,31 +90,51 @@ class FanLedService : Service() {
         val periodMs = FanLedCycle.speedMs(this).toLong()
         val effectName = if (effect.startsWith("preset:")) "flow" else effect
         var index = 0
+        var waiting = false
 
         cycleRunnable = object : Runnable {
             override fun run() {
                 // Checked every step rather than only at the start: the rotation outlives whatever
-                // set it going, so it has to notice the LED being switched off, the selection
-                // moving to a single colour, or charging mode taking the LEDs over — none of which
-                // come back through here.
-                if (!stillCycling()) {
+                // set it going, so it has to notice the LED being switched off or the selection
+                // moving to a single colour, neither of which comes back through here. The screen
+                // going off ends it too; coming on again, it re-applies everything.
+                if (!cycleSelected() || !HardwareScreenPolicy.isScreenInteractive(this@FanLedService)) {
                     stopColorCycle()
                     return
                 }
-                val color = colors[index % colors.size]
-                index++
-                Thread { if (stillCycling()) HardwareController.setFanLedEffect(effectName, color) }.start()
+                // A game, a call, charging or an open profile page only borrows the lights, and
+                // handing them back does not come through here either. So the rotation keeps time
+                // while they are away and carries on by itself: ending it here ended it for good.
+                if (mayCycleNow()) {
+                    waiting = false
+                    val color = colors[index % colors.size]
+                    index++
+                    Thread {
+                        if (cycleSelected() && mayCycleNow()) HardwareController.setFanLedEffect(effectName, color)
+                    }.start()
+                } else if (!waiting) {
+                    waiting = true
+                    HardwareController.remark("colour cycle waiting: ${lightsHeldBy()}")
+                }
                 handler.postDelayed(this, periodMs)
             }
         }.also { handler.post(it) }
     }
 
-    private fun stillCycling(): Boolean {
-        if (!LedOwnership.canNormalApply(this)) return false
-        val prefs = getSharedPreferences("redmagic_hw_controls_prefs", Context.MODE_PRIVATE)
-        return prefs.getBoolean("fan_led_enabled", false) &&
-            prefs.getInt("fan_led_color", 5) == FanLedCycle.CYCLE_COLOR
+    private fun cycleSelected(): Boolean {
+        val fan = savedFanLedStateStorage(this)
+        return fan.enabled && fan.color == FanLedCycle.CYCLE_COLOR
     }
+
+    /**
+     * The Fan LED page shows what is being picked whoever has the lights: a single colour by
+     * writing it straight out, and the rotation by this.
+     */
+    private fun mayCycleNow(): Boolean = FanLedCycle.picking || LedOwnership.canNormalApply(this)
+
+    private fun lightsHeldBy(): String =
+        if (LedPreview.isActive) "a profile page is previewing"
+        else "lights held by ${LedOwnership.current(this)}"
 
     private fun stopColorCycle() {
         cycleRunnable?.let { handler.removeCallbacks(it) }
@@ -127,17 +153,24 @@ class FanLedService : Service() {
     private fun reapplySavedLedState() {
         val prefs = getSharedPreferences("redmagic_hw_controls_prefs", Context.MODE_PRIVATE)
 
+        val fanEnabled = prefs.getBoolean("fan_led_enabled", false)
+        val fanEffect = prefs.getString("fan_led_effect", "steady") ?: "steady"
+        val fanColor = prefs.getInt("fan_led_color", 5)
+
+        // Ahead of the check below: the rotation looks for itself, each step, at who has the
+        // lights, so it is set going whoever that is right now.
+        stopColorCycle()
+        val cycling = fanEnabled && fanColor == FanLedCycle.CYCLE_COLOR
+        if (cycling) startColorCycle(fanEffect)
+
         if (!LedOwnership.canNormalApply(this)) {
             android.util.Log.i(
                 "RedmagicLedOwnership",
                 "FanLedService skipped normal LED apply because owner=${LedOwnership.current(this)}"
             )
+            HardwareController.remark("normal lights not applied: ${lightsHeldBy()}")
             return
         }
-
-        val fanEnabled = prefs.getBoolean("fan_led_enabled", false)
-        val fanEffect = prefs.getString("fan_led_effect", "steady") ?: "steady"
-        val fanColor = prefs.getInt("fan_led_color", 5)
 
         val logoEnabled = prefs.getBoolean("logo_led_enabled", false)
         val logoEffect = prefs.getString("logo_led_effect", "steady") ?: "steady"
@@ -147,10 +180,9 @@ class FanLedService : Service() {
         val shoulderEffect = prefs.getString("shoulder_led_effect", "breathe") ?: "breathe"
         val shoulderColor = prefs.getInt("shoulder_led_color", 8)
 
-        stopColorCycle()
         if (fanEnabled) {
             when {
-                fanColor == FanLedCycle.CYCLE_COLOR -> startColorCycle(fanEffect)
+                cycling -> Unit
                 // No setFanLedEnabled(true) first: there is no enable for this zone, so that call
                 // is a plain green write, and the preset that follows has to undo it.
                 fanEffect.startsWith("preset:") ->
@@ -179,7 +211,7 @@ class FanLedService : Service() {
                     (if (fanEnabled) "on" else "off") +
                     " · Logo: " +
                     (if (logoEnabled) "on" else "off") +
-                    " · Shoulder: " +
+                    " · Triggers: " +
                     (if (shoulderEnabled) "on" else "off")
             )
         } else {

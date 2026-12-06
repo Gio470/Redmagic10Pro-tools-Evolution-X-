@@ -80,7 +80,9 @@ internal object LedPreview {
                     if (fan.color != FanLedCycle.CYCLE_COLOR) apply(LiveLedPreview.Zone.FAN, fan)
                     val logo = savedLogoLedStateStorage(context)
                     apply(LiveLedPreview.Zone.LOGO, logo)
-                    if (fan.enabled || logo.enabled || savedShoulderLedStateStorage(context).enabled)
+                    val shoulder = savedShoulderLedStateStorage(context)
+                    apply(LiveLedPreview.Zone.SHOULDER, shoulder)
+                    if (fan.enabled || logo.enabled || shoulder.enabled)
                         HardwareServiceActions.startFanLed(context)
                     else HardwareServiceActions.stopFanLed(context)
                 }

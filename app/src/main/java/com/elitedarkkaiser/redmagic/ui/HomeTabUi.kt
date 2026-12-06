@@ -8,7 +8,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.elitedarkkaiser.redmagic.SystemStats
 
-/** Live readings in the same grouped, expressive cards as Hardware and Software. */
+/**
+ * The phone itself over its live readings, in the same grouped, expressive cards as Hardware and
+ * Software.
+ */
 object HomeTabUi {
     data class Refs(
         val compat: CompatStrip,
@@ -43,13 +46,8 @@ object HomeTabUi {
 
         val tempGauge = ArcGauge(context).apply { set(0f, "--", "Temperature") { it.onSurfaceVariant } }
         val fanGauge = ArcGauge(context).apply { set(0f, "--", "RPM") { it.onSurfaceVariant } }
-        val cooling = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(gauge(context, m3, "Temperature", tempGauge), LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            addView(gauge(context, m3, "Fan", fanGauge), LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = m3.dp(12) })
-        }
+        // The phone, with those two dials and its lights beside it. All of it is set on Hardware.
+        val hero = HomeHero(context, tempGauge, fanGauge) { deps.openTab("hardware") }
 
         val cpuUsageValue = reading(context, m3)
         val cpuSparkline = Sparkline(context)
@@ -101,11 +99,12 @@ object HomeTabUi {
             view
         }
         fun items(hasRoot: Boolean, supported: Boolean): List<IconifyGrid.Item> = buildList {
+            // The temperature and the fan can only be read with root, on a phone that has them.
+            val cooling = hasRoot && supported
+            if (hero.shows(cooling)) add(IconifyGrid.Item("Phone", null, Icons.HARDWARE, group = "Device",
+                order = -1, wide = true, card = { _, radii -> hero.place(radii, cooling) }))
             add(IconifyGrid.Item("System status", null, Icons.SHIELD, group = "Device", hero = true,
                 shape = CardShape.COOKIE_9, status = { compat.summary }, extra = reuse(compat)))
-            if (hasRoot && supported) add(IconifyGrid.Item("Cooling", "Temperature and fan speed", Icons.FAN,
-                group = "Live readings", order = 10, wide = true, shape = CardShape.COOKIE_12,
-                extra = reuse(cooling), onClick = { deps.openTab("hardware") }))
             if (hasRoot) {
                 add(IconifyGrid.Item("Processor", "Load and CPU clocks", Icons.HARDWARE,
                     group = "Live readings", order = 11, wide = true, shape = CardShape.SOFT_BURST,
@@ -133,16 +132,6 @@ object HomeTabUi {
     private fun reading(context: Context, m3: M3) = TextView(context).apply {
         text = "--"
         m3.styleText(this, M3.Type.headlineLarge, m3.onSurface)
-    }
-
-    private fun gauge(context: Context, m3: M3, title: String, gauge: ArcGauge) = LinearLayout(context).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(TextView(context).apply {
-            text = title
-            gravity = Gravity.CENTER
-            m3.styleText(this, M3.Type.titleSmall, m3.onSurfaceVariant)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(gauge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m3.dp(128)))
     }
 
     // ---- Live updates, kept here so the views and what writes to them stay in one file ---------
@@ -184,7 +173,8 @@ object HomeTabUi {
      */
     fun applyFan(gauge: ArcGauge, level: Int?, rpm: Int?, enabled: Boolean) {
         if (!enabled || level == null) {
-            gauge.set(0f, "--", "Off") { it.onSurfaceVariant }
+            // Named, as the dial no longer has "Fan" written over it.
+            gauge.set(0f, "--", "Fan off") { it.onSurfaceVariant }
             return
         }
         gauge.set(

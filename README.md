@@ -30,7 +30,7 @@ The app writes to hardware nodes as root and is tested on one phone, the RedMagi
 - **Triggers**: shoulder triggers as media and volume keys, with an optional tap-to-unlock.
 - **Game trigger mapping**: per-game L/R touch targets for portrait and landscape, with single touch, long press, rapid fire and drag aim. Uses root touch, so it works on custom ROMs.
 - **Haptics**: trigger feedback strength.
-- **Fan LED / Logo LED**: colours and animations, previewed live.
+- **Fan LED / Logo LED / Trigger LED**: colours and animations, previewed live.
 - **Game Mode**: fan and LED settings applied while a chosen game is open.
 - **Call lighting**: LEDs for incoming and connected calls; can pause the fan.
 - **Charging mode**: fan and LED behaviour while plugged in.
@@ -65,6 +65,7 @@ diagnostics, refresh intervals, the setup guide and an About page with credits.
 - **[khanhnguyen9872/NubiaToolkit](https://github.com/khanhnguyen9872/NubiaToolkit)**: hardware node reference.
 - **[MorpheApp/morphe-manager](https://github.com/MorpheApp/morphe-manager) · [alesimula/Murine-launcher](https://github.com/alesimula/Murine-launcher) · [NPatch](https://github.com/7723mod/NPatch)**: UI patterns, background animations, the card drawer and the glass bottom bar.
 - **[Font Awesome Free](https://github.com/FortAwesome/Font-Awesome)**: icons (CC BY 4.0, font SIL OFL 1.1; licence ships in the APK).
+- **[REDMAGIC wallpapers](https://global.redmagic.gg/blogs/news/get-all-your-redmagic-wallpapers)**: the picture on the 3D phone's screen. It belongs to REDMAGIC and is not under this project's licence.
 
 ## Changelog
 
@@ -73,3 +74,5 @@ See [CHANGELOG.md](CHANGELOG.md).
 ## Licence
 
 GNU General Public License v3.0. See [LICENSE](LICENSE).
+
+One file is not covered by it: `app/src/main/assets/phone3d/screen.jpg` is a REDMAGIC wallpaper and stays REDMAGIC's. See the notice beside it.

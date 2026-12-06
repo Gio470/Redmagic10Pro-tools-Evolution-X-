@@ -15,6 +15,7 @@ import com.elitedarkkaiser.redmagic.readTriggerPrefsSnapshot
 import com.elitedarkkaiser.redmagic.savedFanLedStateStorage
 import com.elitedarkkaiser.redmagic.savedLogoLedStateStorage
 import com.elitedarkkaiser.redmagic.savedMagicKeyAppPackageStorage
+import com.elitedarkkaiser.redmagic.savedShoulderLedStateStorage
 import com.elitedarkkaiser.redmagic.selectedCurveStorage
 import com.elitedarkkaiser.redmagic.state.LedState
 
@@ -37,6 +38,7 @@ object LiveHardware {
         if (temperature != null) this.temperature = temperature
         this.fanLevel = fanLevel
         this.fanOn = fanOn
+        com.elitedarkkaiser.redmagic.ui.phone3d.PhoneLive.fanRead(fanOn, fanLevel, this.rpm)
     }
 
     fun rpmText(): String? = rpm?.takeIf { it > 0 }?.let { String.format(java.util.Locale.US, "%,d rpm", it) }
@@ -86,9 +88,11 @@ object HardwareCards {
             status = { LightingTabUi.summary(savedFanLedStateStorage(activity), fan = true) })
         "Logo LED" -> item.copy(group = "Lighting", order = 31, shape = CardShape.FLOWER,
             status = { LightingTabUi.summary(savedLogoLedStateStorage(activity), fan = false) })
-        "Call lighting" -> item.copy(group = "Lighting", order = 32, shape = CardShape.COOKIE_4,
+        "Trigger LED" -> item.copy(group = "Lighting", order = 32, shape = CardShape.COOKIE_9,
+            status = { LightingTabUi.summary(savedShoulderLedStateStorage(activity), fan = false) })
+        "Call lighting" -> item.copy(group = "Lighting", order = 33, shape = CardShape.COOKIE_4,
             status = { callStatus(activity) })
-        "Charging" -> item.copy(group = "Lighting", order = 33, shape = CardShape.CLOVER,
+        "Charging" -> item.copy(group = "Lighting", order = 34, shape = CardShape.CLOVER,
             status = { chargingStatus(activity) })
 
         "Performance mode" -> item.copy(group = "Performance", order = 39, wide = true, shape = CardShape.SUNNY,
@@ -156,7 +160,10 @@ object HardwareCards {
         val logo = CallLightingState.readLed(context, CallLightingState.INCOMING_LOGO_ENABLED_KEY,
             CallLightingState.INCOMING_LOGO_EFFECT_KEY, CallLightingState.INCOMING_LOGO_COLOR_KEY,
             false, "flashing", 1)
-        return firstLit(fan, logo)?.let { "Ringing · $it" } ?: "No lights set"
+        val triggers = CallLightingState.readLed(context, CallLightingState.INCOMING_SHOULDER_ENABLED_KEY,
+            CallLightingState.INCOMING_SHOULDER_EFFECT_KEY, CallLightingState.INCOMING_SHOULDER_COLOR_KEY,
+            false, "flashing", 8)
+        return firstLit(fan, logo, triggers)?.let { "Ringing · $it" } ?: "No lights set"
     }
 
     private fun chargingStatus(context: Context): String {
@@ -167,7 +174,10 @@ object HardwareCards {
             ChargingLedState.FAN_COLOR_KEY, 5)
         val logo = read(ChargingLedState.LOGO_ENABLED_KEY, ChargingLedState.LOGO_EFFECT_KEY,
             ChargingLedState.LOGO_COLOR_KEY, 1)
-        return firstLit(fan, logo) ?: "No lights set"
+        val triggers = ChargingLedState.readProfile(context, ChargingLedState.SHOULDER_ENABLED_KEY,
+            ChargingLedState.SHOULDER_EFFECT_KEY, ChargingLedState.SHOULDER_COLOR_KEY, false, "breathe", 8)
+            .let { LedState(enabled = it.enabled, effect = it.effect, color = it.color) }
+        return firstLit(fan, logo, triggers) ?: "No lights set"
     }
 
     // ---- extras ------------------------------------------------------------------------------

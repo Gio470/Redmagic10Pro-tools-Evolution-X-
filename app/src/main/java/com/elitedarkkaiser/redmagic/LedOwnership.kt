@@ -11,11 +11,20 @@ enum class LedOwner {
 }
 
 object LedOwnership {
+    /**
+     * Set by GameModeService while a game's profile has the lights.
+     *
+     * In memory and not saved, as it was: it says what a running service is doing. A saved copy
+     * outlived the app being updated or ended in the middle of a game, after which nothing cleared
+     * it and the normal lights, the colour rotation among them, were refused from then on.
+     */
+    @Volatile var gameModeHasLights = false
+
     fun current(context: Context): LedOwner {
         return when {
             ChargingLedState.isActive(context) -> LedOwner.CHARGING
             CallLightingState.isActive(context) -> LedOwner.CALL
-            isGameModeLedOverrideActiveStorage(context) -> LedOwner.GAME_MODE
+            gameModeHasLights -> LedOwner.GAME_MODE
             else -> LedOwner.NORMAL
         }
     }

@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneLive
 import java.util.concurrent.Executors
 
 /** A blocking read of the slider's switch input, independent of Nubia's missing stock handler. */
@@ -52,6 +53,8 @@ class MagicKeyService : Service() {
             val device = MagicKeyInput.device(dump) ?: error("No supported Magic Key slider input found")
             MagicKeyRuntime.input = "${device.name} (${device.path})"
             val edges = MagicKeyInput.Edges(device.initial)
+            // The phone model shows where the slider is, whichever way round it is set to work.
+            PhoneLive.magicKeySet(device.initial == 1)
             val process = ProcessBuilder("su", "-c", "echo MAGIC_PID \u0024\u0024; exec getevent -lt ${device.path}")
                 .redirectErrorStream(true).start()
             child = process
@@ -64,6 +67,7 @@ class MagicKeyService : Service() {
                     } else if (line.contains("Permission denied", true) || line.contains("could not open", true)) {
                         error(line.take(160))
                     } else MagicKeyInput.value(line)?.let { value ->
+                        PhoneLive.magicKeySet(value == 1)
                         edges.update(value, MagicKeyRuntime.reversed(this))?.let { on ->
                             dispatch.event(on)
                         }
