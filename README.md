@@ -30,7 +30,8 @@ The app writes to hardware nodes as root and is tested on one phone, the RedMagi
 - **Triggers**: shoulder triggers as media and volume keys, with an optional tap-to-unlock.
 - **Game trigger mapping**: per-game L/R touch targets for portrait and landscape, with single touch, long press, rapid fire and drag aim. Uses root touch, so it works on custom ROMs.
 - **Haptics**: trigger feedback strength.
-- **Fan LED / Logo LED / Trigger LED**: colours and animations, previewed live.
+- **Fan LED / Logo LED / Trigger LED**: colours, animations and brightness, previewed live
+  (the preview doesn't show brightness).
 - **Game Mode**: fan and LED settings applied while a chosen game is open.
 - **Call lighting**: LEDs for incoming and connected calls; can pause the fan.
 - **Charging mode**: fan and LED behaviour while plugged in.
@@ -57,7 +58,7 @@ diagnostics, refresh intervals, the setup guide and an About page with credits.
 ## Credits
 
 - **[austineyoung2000/Redmagic-Control-Center](https://github.com/austineyoung2000/Redmagic-Control-Center)**: the original project this grew from.
-- **[austineyoung2000/Redmagic-11-Toolbox](https://github.com/austineyoung2000/Redmagic-11-Toolbox)**: game trigger mapping profiles and their storage format.
+- **[austineyoung2000/Redmagic-11-Toolbox](https://github.com/austineyoung2000/Redmagic-11-Toolbox)**: game trigger mapping profiles and their storage format, and the LED dimming method.
 - **[devnotcc/android_device_nubia_nx789j](https://github.com/devnotcc/android_device_nubia_nx789j/tree/bka/NubiaParts)**: performance profiles, ambient display, charge separation and cooling policies (Apache 2.0; licence and notice ship in the APK).
 - **[RohitKushvaha01/TaskManager](https://github.com/RohitKushvaha01/TaskManager)**: processor and memory readings.
 - **[sameerasw/essentials](https://github.com/sameerasw/essentials)**: edge blur and the floating back bar.

@@ -31,6 +31,8 @@ class RedMagicApplication : Application() {
         // -- see Palette. A theme overlay resolves once, on the way into an Activity, which is
         // exactly why changing the palette used to mean recreating one.
         com.elitedarkkaiser.redmagic.ui.AppTheme.appContext = this
+        // Before anything can write to a light.
+        LedBrightness.load(this)
         // Loads the interface sounds in the background so the first tap already has one.
         com.elitedarkkaiser.redmagic.ui.UiSounds.init(this)
         // For a phone that did not deliver the boot broadcast to this app, or was slow to: GMS

@@ -110,7 +110,7 @@ class FanLedService : Service() {
                     val color = colors[index % colors.size]
                     index++
                     Thread {
-                        if (cycleSelected() && mayCycleNow()) HardwareController.setFanLedEffect(effectName, color)
+                        if (cycleSelected() && mayCycleNow()) HardwareController.setFanLedEffect(effectName, color, keepLit = true)
                     }.start()
                 } else if (!waiting) {
                     waiting = true

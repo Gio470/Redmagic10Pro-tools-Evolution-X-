@@ -574,7 +574,7 @@ internal object AboutPage {
     private val credits = listOf(
         Credit("Redmagic Control Center", "austineyoung2000", "The project this app grew from",
             Icons.LOGO, "https://github.com/austineyoung2000/Redmagic-Control-Center"),
-        Credit("Redmagic 11 Toolbox", "austineyoung2000", "Game trigger mapping profiles",
+        Credit("Redmagic 11 Toolbox", "austineyoung2000", "Game trigger mapping profiles, LED dimming",
             Icons.TRIGGERS, "https://github.com/austineyoung2000/Redmagic-11-Toolbox"),
         Credit("NubiaParts", "devnotcc", "Performance, ambient display, charging and cooling policies",
             Icons.PERF, "https://github.com/devnotcc/android_device_nubia_nx789j/tree/bka/NubiaParts"),
