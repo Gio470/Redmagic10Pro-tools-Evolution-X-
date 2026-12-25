@@ -31,7 +31,7 @@
 
 const ASSETS = '../app/src/main/assets/phone3d/';
 const KINDS = ['plain', 'led_fan', 'led_logo', 'display', 'fan_blur', 'glow_fan', 'glow_logo', 'glass', 'fan_cavity',
-  'led_trigger', 'glow_trigger'];
+  'led_trigger', 'glow_trigger', 'under', 'cloth', 'brushed', 'coil', 'carbon', 'facets', 'cover', 'turned', 'duct', 'spun'];
 
 // The LED palette and the fan's four-colour patterns, as HardwareController has them.
 const COLOURS = { 1: '#FF0000', 3: '#FF8C00', 4: '#FFD600', 5: '#00E676', 6: '#00E5FF', 7: '#1565FF', 8: '#A020F0', 9: '#FF69B4' };
@@ -66,17 +66,24 @@ const POSES = {
   trigger: { yaw: 250, pitch: 4, focus: [36, 67.71, -2], fit: [26, 22], sway: [3, 1.5] },
   triggers: { yaw: 238, pitch: 5, focus: [22, 0, 0], fit: [64, 176], sway: [4, 2] },
   front: { yaw: -20, pitch: 7, focus: [0, 0, 0], fit: [100, 184], sway: [6, 2.5] },
+  parts: { yaw: 236, pitch: 5, focus: [0, -1.5, 0], fit: [60, 185], sway: [2.5, 1] },
 };
 
 const state = {
+  // How far right of the middle it stands, in heights of the view.
+  aside: 0,
   fanOn: false, fanLevel: 0,
   fanLed: { enabled: false, effect: 'steady', color: 5 },
   logoLed: { enabled: false, effect: 'steady', color: 1 },
   triggerLed: { enabled: false, effect: 'breathe', color: 8 },
+  // Each light's brightness, in percent.
+  dim: { fan: 100, logo: 100, trigger: 100 },
   cycle: { colors: [1, 5, 7], speedMs: 1000 },
   // Whether the Magic Key is pushed towards the cameras.
   magicKey: false,
   view: 'overview',
+  // One of the model's finishes, by id.
+  finish: 'lightspeed',
   motion: true,
 };
 
@@ -129,6 +136,7 @@ function loadModel(gl, buffer) {
     return id;
   };
   const materials = json.materials.map((m) => ({
+    only: m.extras.only,
     name: m.name,
     base: m.pbrMetallicRoughness.baseColorFactor,
     metal: m.pbrMetallicRoughness.metallicFactor,
@@ -158,7 +166,16 @@ function loadModel(gl, buffer) {
   }
   // Everything solid first; then what is laid over it, in the order the file gives.
   draws.sort((a, b) => (a.material.blend ? 1 : 0) - (b.material.blend ? 1 : 0));
-  return { draws, nodes, scale: root.scale[0] };
+  // For each finish, its own version of every material: null for one it does not have.
+  const finishes = {};
+  for (const finish of json.extras.finishes) {
+    finishes[finish.id] = { focus: finish.focus, materials: new Map(materials.map((m) => {
+      const paint = finish.paint[m.name];
+      return [m, m.only && !finish.show.includes(m.only) ? null
+        : paint ? { ...m, ...paint, kind: Math.max(0, KINDS.indexOf(paint.kind)) } : m];
+    })) };
+  }
+  return { draws, nodes, finishes, holes: json.extras.holes.flat(), scale: root.scale[0] };
 }
 
 // ---- Light and motion ----
@@ -168,6 +185,9 @@ function linear(hex) {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((c) => Math.pow(c / 255, 2.2));
 }
 
+/** How bright a light looks at the brightness it is set to, as PhoneScene has it. */
+const dimmed = (zone) => Math.pow(state.dim[zone] / 100, 0.7);
+
 /** The four quarters of the ring for a colour id: top left, top right, bottom right, bottom left of the back. */
 function quarters(color) {
   const pattern = PATTERNS[color];
@@ -175,23 +195,45 @@ function quarters(color) {
   return ids.map((id) => linear(COLOURS[id] || COLOURS[5]));
 }
 
-/** How bright an effect is `t` seconds in. */
-function level(effect, t) {
-  switch (effect) {
-    case 'breathe': return 0.06 + 0.94 * Math.pow(0.5 - 0.5 * Math.cos(2 * Math.PI * t / 3.2), 1.5);
-    case 'flashing': return (t % 0.9) < 0.45 ? 1 : 0;
-    case 'burst': {
-      const p = t % 1.6;
-      return Math.max(Math.exp(-9 * p), p > 0.22 ? Math.exp(-9 * (p - 0.22)) : 0);
-    }
-    default: return 1;
+/** How the real lights move, as LedMotion has it: each step is milliseconds, then the level it goes from and to. */
+const FLOW_STEP = 260;
+const MOTION = {
+  fan: {
+    breathe: [[500, 0, 1], [500, 1, 1], [500, 1, 0], [500, 0, 0]],
+    flashing: [[250, 0, 1], [250, 1, 0]],
+    burst: [[125, 0, 1], [125, 1, 0], [150, 0, 0]],
+    flow: [[FLOW_STEP, 0, 1], [FLOW_STEP, 1, 0], [3 * FLOW_STEP, 0, 0]],
+  },
+  logo: {
+    breathe: [[450, 0, 1], [450, 1, 1], [450, 1, 0], [450, 0, 0]],
+    flashing: [[250, 0, 1], [250, 1, 0]],
+  },
+  trigger: {
+    breathe: [[600, 0, 1], [600, 1, 1], [600, 1, 0]],
+    flashing: [[250, 0, 1], [250, 1, 0]],
+  },
+};
+
+/** How bright a light looks `t` seconds into its effect; the fan's flow differs from one quarter to the next. */
+function level(zone, effect, t, quarter = 0) {
+  const steps = MOTION[zone][effect];
+  if (!steps) return 1;
+  const whole = steps.reduce((sum, s) => sum + s[0], 0);
+  let at = t * 1000 - (effect === 'flow' ? quarter * FLOW_STEP : 0);
+  at = ((at % whole) + whole) % whole;
+  for (const [ms, from, to] of steps) {
+    if (at < ms) return Math.pow(from + (to - from) * at / ms, 0.7);
+    at -= ms;
   }
+  return 0;
 }
 
 const anim = {
   time: 0,
   spin: 0, rotor: 0, blurTurn: 0,
   fanLed: 0, logoLed: 0, triggerLed: 0,
+  // When each light was last set, which starts its effect from the top.
+  since: { fanLed: 0, logoLed: 0, triggerLed: 0 },
   fanColours: quarters(5), logoColour: linear(COLOURS[1]), triggerColour: linear(COLOURS[8]),
   pose: null, velocity: null,
   // How far along its slot the Magic Key is, from 0 to 1.
@@ -207,8 +249,11 @@ const displaced = () => Math.abs(shortWay(anim.userYaw)) > 1 || Math.abs(anim.us
 function poseTarget(aspect) {
   const p = POSES[state.view];
   const tan = Math.tan(FOV / 2);
+  // Some finishes have what lights up somewhere else.
+  const focus = p.focus.slice(), moved = (phone.model.finishes[state.finish].focus || {})[state.view];
+  if (moved) [focus[0], focus[1]] = moved;
   const dist = Math.max(p.fit[1] / 2 / tan, p.fit[0] / 2 / (tan * aspect));
-  return [p.yaw, p.pitch, p.focus[0], p.focus[1], p.focus[2], dist];
+  return [p.yaw, p.pitch, focus[0], focus[1], focus[2], dist];
 }
 
 function step(dt, aspect) {
@@ -338,7 +383,7 @@ function start(gl, model, program) {
     const place = M.mul(turn, M.mul(M.scale(model.scale), M.translate(-fx, -fy, -fz)));
     // The eye keeps clear of the phone however it is turned: it backs off along its own line
     // until it is out of a box a little bigger than the phone's, and comes back as that allows.
-    const half = Math.tan(FOV / 2), line = [-2 * anim.panX * half, -2 * anim.panY * half, 1];
+    const half = Math.tan(FOV / 2), line = [-2 * (anim.panX + state.aside) * half, -2 * anim.panY * half, 1];
     let clear = Infinity;
     for (let axis = 0; axis < 3; axis++) {
       const along = (place[axis * 4] * line[0] + place[axis * 4 + 1] * line[1] + place[axis * 4 + 2]) / model.scale;
@@ -362,13 +407,13 @@ function start(gl, model, program) {
       left = Math.min(left, across); right = Math.max(right, across);
       low = Math.min(low, up); high = Math.max(high, up);
     }
-    anim.panX = within(anim.panX, KEEP - aspect / 2 - right, aspect / 2 - KEEP - left);
+    anim.panX = within(anim.panX, KEEP - aspect / 2 - right - state.aside, aspect / 2 - KEEP - left - state.aside);
     anim.panY = within(anim.panY, KEEP - 0.5 - high, 0.5 - KEEP - low);
 
     // The whole phone stays between the near and far planes, wherever on it the view is centred.
     const depth = eye - place[14];
     const viewProj = M.mul(M.perspective(FOV, aspect, Math.max(0.004, depth - 0.095), depth + 0.095),
-      M.translate(anim.panX * span, anim.panY * span, -eye));
+      M.translate((anim.panX + state.aside) * span, anim.panY * span, -eye));
 
     gl.viewport(0, 0, w, h);
     gl.clearColor(0, 0, 0, 0);
@@ -378,26 +423,26 @@ function start(gl, model, program) {
     gl.enable(gl.CULL_FACE);
     gl.useProgram(program);
     gl.uniformMatrix4fv(uniform.uViewProj, false, viewProj);
-    gl.uniform3f(uniform.uEye, -anim.panX * span, -anim.panY * span, eye);
+    gl.uniform3f(uniform.uEye, -(anim.panX + state.aside) * span, -anim.panY * span, eye);
     gl.uniform1i(uniform.uScreen, 0);
+    gl.uniform3fv(uniform['uHoles[0]'], model.holes);
     gl.uniform3f(uniform.uFanCentre, fanCentre[0], fanCentre[1], fanCentre[2]);
-    ['uFanA', 'uFanB', 'uFanC', 'uFanD'].forEach((name, i) => gl.uniform3fv(uniform[name], anim.fanColours[i]));
     const fanEffect = state.fanLed.effect.startsWith('preset:') ? 'flow' : state.fanLed.effect;
-    const flowing = fanEffect === 'flow';
-    gl.uniform1f(uniform.uFanLevel, anim.fanLed * level(fanEffect, t));
-    gl.uniform1f(uniform.uFanTurn, flowing ? (t * 0.45) % 1 : 0);
-    gl.uniform1f(uniform.uFanComet, flowing && !PATTERNS[state.fanLed.color] ? 1 : 0);
+    ['uFanA', 'uFanB', 'uFanC', 'uFanD'].forEach((name, i) => gl.uniform3fv(uniform[name], anim.fanColours[i]));
+    gl.uniform4fv(uniform.uFanLit, [0, 1, 2, 3].map((quarter) => level('fan', fanEffect, t - anim.since.fanLed, quarter)));
+    gl.uniform1f(uniform.uFanLevel, anim.fanLed * dimmed('fan'));
     gl.uniform3fv(uniform.uLogoColor, anim.logoColour);
-    gl.uniform1f(uniform.uLogoLevel, anim.logoLed * level(state.logoLed.effect, t));
+    gl.uniform1f(uniform.uLogoLevel, anim.logoLed * dimmed('logo') * level('logo', state.logoLed.effect, t - anim.since.logoLed));
     gl.uniform3fv(uniform.uTriggerColor, anim.triggerColour);
-    gl.uniform1f(uniform.uTriggerLevel, anim.triggerLed * level(state.triggerLed.effect, t));
+    gl.uniform1f(uniform.uTriggerLevel, anim.triggerLed * dimmed('trigger') * level('trigger', state.triggerLed.effect, t - anim.since.triggerLed));
     gl.uniform1f(uniform.uBlur, 0.8 * Math.min(1, Math.max(0, (anim.spin - 0.04) / 0.7)));
     gl.uniform1f(uniform.uBlurTurn, anim.blurTurn);
 
     let blending = false;
     gl.disable(gl.BLEND);
     for (const draw of model.draws) {
-      const m = draw.material;
+      const m = model.finishes[state.finish].materials.get(draw.material);
+      if (!m) continue;
       if (m.blend && !blending) {
         blending = true;
         gl.enable(gl.BLEND);
@@ -493,6 +538,8 @@ window.phone = {
     for (const [key, value] of Object.entries(change)) {
       if (value && typeof value === 'object' && !Array.isArray(value)) Object.assign(state[key], value);
       else state[key] = value;
+      // One switched off fades from wherever it had got to.
+      if (key in anim.since && state[key].enabled) anim.since[key] = anim.time;
     }
   },
   view(name) { state.view = name; },
@@ -511,14 +558,15 @@ window.phone = {
     // From where it is shown, which is further off than was asked for while it is edge on.
     const from = Math.min(anim.zoom, anim.zoomHigh), to = clamp(from * factor, anim.zoomLow, anim.zoomHigh), ratio = to / from;
     // What was under that point stays under it.
-    anim.panX = x + (anim.panX - x) * ratio;
+    anim.panX = x - state.aside + (anim.panX + state.aside - x) * ratio;
     anim.panY = y + (anim.panY - y) * ratio;
     anim.zoom = to;
   },
   move(x, y) { anim.panX += x; anim.panY += y; },
   release() { anim.held = false; if (!state.motion) anim.yawSpeed = anim.pitchSpeed = 0; },
   tap() {
-    const names = Object.keys(POSES);
+    const focus = phone.model.finishes[state.finish].focus;
+    const names = Object.keys(POSES).filter((name) => focus[name] !== null);
     if (displaced()) anim.returning = true;
     else state.view = names[(names.indexOf(state.view) + 1) % names.length];
   },
@@ -526,6 +574,7 @@ window.phone = {
 };
 
 const controls = [
+  ['Finish', ['lightspeed', 'shadow', 'moonlight', 'dusk', 'golden'].map((id) => [id, () => phone.set({ finish: id })])],
   ['View', Object.keys(POSES).map((name) => [name, () => phone.view(name)])],
   ['Fan', [0, 1, 2, 3, 4, 5].map((n) => [String(n), () => phone.set({ fanOn: n > 0, fanLevel: n })])],
   ['Fan light', [['off', () => phone.set({ fanLed: { enabled: false } })]].concat(
@@ -536,6 +585,7 @@ const controls = [
     ['steady', 'breathe', 'flashing'].map((e) => [e, () => phone.set({ logoLed: { enabled: true, effect: e } })]))],
   ['Trigger light', [['off', () => phone.set({ triggerLed: { enabled: false } })]].concat(
     ['steady', 'breathe', 'flashing'].map((e) => [e, () => phone.set({ triggerLed: { enabled: true, effect: e } })]))],
+  ['Brightness', [10, 30, 60, 100].map((n) => [String(n), () => phone.set({ dim: { fan: n, logo: n, trigger: n } })])],
   ['Magic Key', [['off', () => phone.set({ magicKey: false })], ['on', () => phone.set({ magicKey: true })]]],
   ['Card', [['phone', () => phone.size(373, 280)], ['picker', () => phone.size(373, 184)], ['large', () => phone.size(1000, 600)]]],
   ['Motion', [['on', () => phone.set({ motion: true })], ['off', () => phone.set({ motion: false })]]],
@@ -568,7 +618,8 @@ for (const [label, buttons] of controls) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-  start(gl, loadModel(gl, glb), compile(gl, vertex, fragment));
+  phone.model = loadModel(gl, glb);
+  start(gl, phone.model, compile(gl, vertex, fragment));
   phone.ready = true;
 })().catch(fail);
 </script>

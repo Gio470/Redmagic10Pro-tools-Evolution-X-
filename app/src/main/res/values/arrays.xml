@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What LSPosed offers to turn the module on for: the system itself, GameAssist, the game
+         space and the stock launcher. -->
+    <string-array name="xposed_scope">
+        <item>android</item>
+        <item>cn.nubia.gameassist</item>
+        <item>cn.nubia.gamelauncher</item>
+        <item>com.zte.mifavor.launcher</item>
+    </string-array>
+</resources>

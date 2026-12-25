@@ -9,8 +9,8 @@ object ChargingLedRecovery {
 
         if (active && !charging) {
             ChargingLedState.setActive(context, false)
-            HardwareServiceActions.startFanLed(context)
-            GameModeActions.startServiceSilentlyIfPermitted(context)
+            HardwareServiceActions.restoreNormalLights(context)
+            GameModeActions.refresh(context)
 
             android.util.Log.i(
                 "RedmagicChargingLed",

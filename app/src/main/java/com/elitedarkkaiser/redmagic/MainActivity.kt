@@ -10,16 +10,10 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.color.MaterialColors
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -35,26 +29,27 @@ import com.elitedarkkaiser.redmagic.ui.glassbar.GlassBarScaffold
 import com.elitedarkkaiser.redmagic.ui.glassbar.GlassBottomBarColors
 import com.elitedarkkaiser.redmagic.ui.glassbar.GlassBottomBarTab
 
-class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingPermission.Host {
+class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingPermission.Host,
+    com.elitedarkkaiser.redmagic.ui.BackupUi.Host {
 
     private var useFahrenheit = true
     private var fanPowerEnabled = false
     private var statusRefreshIntervalMs = RefreshIntervals.DEFAULT_STATUS_MS
 
     private lateinit var curveStatusText: TextView
-    private lateinit var fanSeek: com.elitedarkkaiser.redmagic.ui.ComposeSlider
-    private lateinit var autoCurveCheck: android.widget.CompoundButton
     private lateinit var fanPowerSwitch: android.widget.CompoundButton
     // Move the two Cooling switches without re-running what a tap on them does -- see
     // CoolingTabUi.Refs.setFanPowerChecked.
     private var setFanPowerChecked: (Boolean) -> Unit = {}
     private var setAutoCurveChecked: (Boolean) -> Unit = {}
     private var syncFanLevel: (Int) -> Unit = {}
+    private var stepFanLevel: (Int) -> Unit = {}
+    private var fanLevel: () -> Int = { 0 }
     private var refreshCurveSelection: (String) -> Unit = {}
     private var setCurveControlsEnabled: (Boolean) -> Unit = {}
     private var applyFanEnabledState: (Boolean) -> Unit = {}
 
-    // Live CPU/RAM/GPU readouts on Home. Nullable rather than lateinit: the Home tab is rebuilt
+    // Live CPU/RAM readouts on Home. Nullable rather than lateinit: the Home tab is rebuilt
     // whenever the theme changes, so these are re-pointed, and refreshStatus can land in between.
     private var homeStatsRefs: com.elitedarkkaiser.redmagic.ui.HomeTabUi.Refs? = null
 
@@ -62,6 +57,7 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
 
     private var hardwareTabBuilt = false
     private var softwareTabBuilt = false
+    private var redMagicOsTabBuilt = false
     private var settingsTabBuilt = false
 
     // Hardware tabs are gated behind root + a confirmed RedMagic 10 Pro: refreshStatus() keeps
@@ -86,6 +82,7 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
     private lateinit var homeTab: LinearLayout
     private lateinit var hardwareTab: LinearLayout
     private lateinit var softwareTab: LinearLayout
+    private lateinit var redMagicOsTab: LinearLayout
     private lateinit var settingsTab: LinearLayout
     private var magicKeyStatusLabelRef: TextView? = null
 
@@ -106,25 +103,18 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
     private var shoulderLedEffect = "breathe"
     private var shoulderLedColor = 8
 
-    // Material You: sampled from this Activity's theme, which RedMagicApplication has already
-    // recolored with wallpaper-derived tones on Android 12+ (falls back to the seed palette in
-    // Theme.RedmagicTools otherwise). Computed fresh on every access (rather than cached
-    // with `by lazy`, as these used to be) so a Pure Black toggle's refreshTabColors() picks up
-    // the new surface colours immediately on every one of the ~100 call sites that read these,
-    // instead of every one of them keeping whatever value happened to be resolved the first time
-    // any of them was ever read.
+    // Read fresh on every access, so a Pure Black toggle's refreshTabColors() picks up the new
+    // surface colours immediately. Cached, they would stay whatever they were when first read.
     private val bgColor: Int get() = m3.surface
     private val panelColor: Int get() = m3.surfaceContainerLow
 
-    private val accent: Int get() = m3.primary
 
     private val textPrimary: Int get() = m3.onSurface
     private val textSecondary: Int get() = m3.onSurfaceVariant
 
     /** Material 3 Expressive tokens + component builders; see ui/M3.kt. */
     private val m3 by lazy { M3(this) }
-    // Not `by lazy`: the palette can change while the Activity lives, and a cached first read
-    // would pin this to whatever colour happened to be in force then.
+
     private var pendingPhoneStateResult: ((Boolean) -> Unit)? = null
     private val phoneStatePermissionLauncher =
         registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
@@ -140,6 +130,22 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
             pendingNotificationResult?.invoke(NotificationAccess.allowed(this))
             pendingNotificationResult = null
         }
+
+    // Straight to the page's own code and not to a callback kept here: the picker can outlive
+    // this Activity, and what was picked then comes to the next one.
+    private val backupToSave =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            if (uri != null) com.elitedarkkaiser.redmagic.ui.BackupUi.save(this, uri)
+        }
+    private val backupToOpen =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) com.elitedarkkaiser.redmagic.ui.BackupUi.open(this, uri)
+        }
+
+    override fun pickBackupToSave(name: String) = backupToSave.launch(name)
+
+    /** Any file: not every place files are kept knows this kind by its name. */
+    override fun pickBackupToOpen() = backupToOpen.launch(arrayOf("*/*"))
 
     /**
      * Puts Android's own question about notifications to the user. Android 13 and later ask it,
@@ -158,31 +164,75 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
     override fun requestPhoneState(onResult: (Boolean) -> Unit) = ensurePhoneStatePermission(onResult)
 
     /**
-     * A change made from the quick controls notification. The fan's switches are held in memory
-     * here as well as saved, and the status pass writes what it holds back to the saved copy, so
-     * what is held has to be read again before the next pass, not after it.
+     * A change made from the notification. The fan's switches are held in memory here as well as
+     * saved, and the status pass writes what it holds back to the saved copy, so what is held has
+     * to be read again before the next pass, not after it. The lights are held here too.
      */
     private val quickControlsApplied: () -> Unit = {
         runOnUiThread {
             if (!isDestroyed && homeStatsRefs != null) {
                 fanPowerEnabled = isFanPowerEnabledStorage(this)
+                readSavedLights()
                 if (hardwareTabBuilt) {
                     restoreFanCurveUiState()
+                    setFanPowerChecked(fanPowerEnabled)
+                    applyFanEnabledState(fanPowerEnabled)
                 } else {
                     autoFanCurveEnabled = isAutoFanEnabledStorage(this)
                 }
-                refreshStatus()
+                // Coming back to the app reads it all anyway. A performance mode moves the fan a
+                // little after it is set.
+                if (onScreen) refreshAfterFanChange()
             }
         }
     }
 
+    /** Automatic fan control has moved the fan, which the page would otherwise show a while later. */
+    private val autoFanMoved: () -> Unit = { if (onScreen) refreshAfterFanChange() }
+
     private val statusRefreshHandler = Handler(Looper.getMainLooper())
+
+    private val fanSettled = Runnable { if (onScreen) refreshStatus() }
+
+    /** Now, and twice more: the fan takes some seconds to get to its new speed. */
+    private fun refreshAfterFanChange() {
+        refreshStatus()
+        statusRefreshHandler.removeCallbacks(fanSettled)
+        if (!onScreen) return
+        statusRefreshHandler.postDelayed(fanSettled, 2_000L)
+        statusRefreshHandler.postDelayed(fanSettled, 5_000L)
+    }
+
+    /** The glass controls over the bar, and what keeps them on the page that is open. */
+    private val glassControls = com.elitedarkkaiser.redmagic.ui.glassbar.GlassControls()
+    private val pageControls by lazy {
+        com.elitedarkkaiser.redmagic.ui.PageControls(
+            this, glassControls,
+            com.elitedarkkaiser.redmagic.ui.glassbar.GlassControls.Fan(
+                level = { fanLevel() },
+                step = { by -> stepFanLevel(by) }
+            ),
+            fanByHand = { fanPowerEnabled },
+            fanAutomatic = { autoFanCurveEnabled },
+            lights = { lightCards }
+        )
+    }
+
+    /** The three lights' cards and Game Mode's switch, as the Hardware tab was last built. */
+    private var lightCards: List<com.elitedarkkaiser.redmagic.ui.IconifyGrid.Item> = emptyList()
+    private val hardwareCards = mutableMapOf<String, com.elitedarkkaiser.redmagic.ui.IconifyGrid.Item>()
+    private var gameModeMaster: com.elitedarkkaiser.redmagic.ui.IconifyGrid.Master? = null
+    private val homeQuickMenu by lazy { quickMenu() }
 
     /**
      * Which run of the status loop is current. Bumped by [startStatusRefreshLoop] so a pass still
      * in flight when the interval changes doesn't schedule a second loop alongside the new one.
      */
     private var statusLoopGeneration = 0
+
+    /** The loop runs while the app is on the screen, once it has been started. */
+    private var statusLoopWanted = false
+    @Volatile private var onScreen = false
     private val readinessRequests = java.util.concurrent.atomic.AtomicLong()
 
     /** Reposts itself only once the pass it started has finished, rather than on a fixed clock. */
@@ -211,6 +261,7 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.elitedarkkaiser.redmagic.ui.BackupUi.attach(this)
         FreshInstallDefaults.prepare(this)
 
         // The baseline for onConfigurationChanged: without it the first change of any kind reads
@@ -222,10 +273,9 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
 
         applyFullScreen()
 
-        // Settings is reached from the floating button rather than the bar, so back has to bring
-        // the user out of it -- otherwise the only way back to the app is to leave and return.
-        // Enabled only while settings is showing, so back is left alone everywhere else rather
-        // than being intercepted and re-dispatched.
+        // Back has to bring the user out of Settings -- otherwise the only way back to the app is to
+        // leave and return. Enabled only while settings is showing, so back is left alone everywhere
+        // else rather than being intercepted and re-dispatched.
         onBackPressedDispatcher.addCallback(this, settingsBackCallback)
 
         initDefaultTriggerMappingsStorage(this)
@@ -243,8 +293,8 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
 
         DeviceScanActions.runBackgroundScan(this)
 
-        // No blocking root/permission dialogs on launch — the Home tab's Device Compatibility
-        // card and the hardware tabs' own root/device gate cover that in-line instead.
+        // No blocking root/permission dialogs on launch: Home's status line and System status card,
+        // and the hardware tabs' own root/device gate, cover that in-line instead.
         launchMainUi()
         if (savedInstanceState == null) com.elitedarkkaiser.redmagic.ui.StartupSplash.show(this)
         // The guide, opened again from Settings, when this Activity was rebuilt under it.
@@ -319,17 +369,14 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
     private var lastDensityDpi = 0
     private var lastFontScale = 0f
 
-    /** Rebuilds the UI on a scale change, and on nothing else. */
     override fun onResume() {
         super.onResume()
+        HardwareServiceActions.ensureAutoFan(this)
+        HardwareServiceActions.ensureBackground(this)
         MagicKeyRuntime.sync(this)
         com.elitedarkkaiser.redmagic.parts.PartsRuntime.sync(this)
-        // Cheap enough to do unconditionally (a handful of SharedPreferences reads), and the
-        // alternative -- a result contract on the playground -- would only cover the one screen
-        // that happens to edit these today.
-        glassEffectsState.value = com.elitedarkkaiser.redmagic.ui.GlassPrefs.effects(this)
         // Back up if it is wanted and was swiped away, or was only now allowed.
-        QuickControls.sync(this)
+        AppNotice.sync(this)
         if (homeStatsRefs != null) {
             homeStatsRefs?.compat?.beginCheck()
             refreshStatus()
@@ -369,46 +416,81 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
      */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) applyFullScreen()
+        if (hasFocus) {
+            applyFullScreen()
+            com.elitedarkkaiser.redmagic.ui.BackupUi.focused(this)
+            followMagicKey()
+        }
+    }
+
+    /** Restoring a backup can change it with this on screen behind it. */
+    private fun followMagicKey() {
+        val label = magicKeyStatusLabelRef ?: return
+        val now = "Current: ${MagicKeyRuntime.mode(this).label}"
+        // Until its setting has first been read, the label says something else.
+        if (label.text.startsWith("Current: ") && label.text.toString() != now) label.text = now
     }
 
     private fun startStatusRefreshLoop() {
+        statusLoopWanted = true
+        stopStatusRefreshLoop()
+        if (!onScreen) return
+        statusRefreshHandler.postDelayed(statusRefreshRunnable, statusRefreshIntervalMs.toLong())
+        statusRefreshHandler.postDelayed(cpuRefreshRunnable, RefreshIntervals.cpu(this).toLong())
+        statusRefreshHandler.postDelayed(memoryRefreshRunnable, RefreshIntervals.memory(this).toLong())
+    }
+
+    /** Also ends a pass that is under way, which would otherwise ask for the next one. */
+    private fun stopStatusRefreshLoop() {
         statusLoopGeneration++
         statusRefreshHandler.removeCallbacks(statusRefreshRunnable)
         statusRefreshHandler.removeCallbacks(cpuRefreshRunnable)
         statusRefreshHandler.removeCallbacks(memoryRefreshRunnable)
-        statusRefreshHandler.postDelayed(statusRefreshRunnable, statusRefreshIntervalMs.toLong())
-        statusRefreshHandler.postDelayed(cpuRefreshRunnable, RefreshIntervals.cpu(this).toLong())
-        statusRefreshHandler.postDelayed(memoryRefreshRunnable, RefreshIntervals.memory(this).toLong())
+    }
+
+    override fun onStart() {
+        super.onStart()
+        onScreen = true
+        if (statusLoopWanted) startStatusRefreshLoop()
+        pageControls.setOnScreen(true)
+    }
+
+    /** Nobody is looking at the readings, and each one costs a root shell. */
+    override fun onStop() {
+        onScreen = false
+        stopStatusRefreshLoop()
+        pageControls.setOnScreen(false)
+        super.onStop()
     }
 
     override fun onDestroy() {
         statusRefreshHandler.removeCallbacks(statusRefreshRunnable)
         statusRefreshHandler.removeCallbacks(cpuRefreshRunnable)
         statusRefreshHandler.removeCallbacks(memoryRefreshRunnable)
+        statusRefreshHandler.removeCallbacks(fanSettled)
         barSettleHandler.removeCallbacks(settleBar)
+        pageControls.detach()
         // Both keep this Activity by reference until told it has gone.
         com.elitedarkkaiser.redmagic.ui.PageHost.detach(this)
         com.elitedarkkaiser.redmagic.ui.SettingsTabUi.detach(this)
         if (QuickControls.onApplied === quickControlsApplied) QuickControls.onApplied = null
+        if (AutoFanService.onLevelSet === autoFanMoved) AutoFanService.onLevelSet = null
         super.onDestroy()
     }
 
-    private fun showMagicKeyAppPicker(targetButton: Button) {
-        MagicKeyAppPickerDialog.show(
+    private fun showMagicKeyAppPicker() {
+        MagicKeyAppPickerDialog.show(this, magicKeyStatusLabelRef) { pkg, label ->
+            launchWithMagicKey(pkg, label)
+        }
+    }
+
+    private fun launchWithMagicKey(pkg: String, label: String) {
+        MagicKeyActions.applyLaunchAppMode(
             activity = this,
-            targetButton = targetButton,
-            statusLabel = magicKeyStatusLabelRef,
-            applyLaunchAppMagicKeyMode = { pkg, label, statusLabel, sliderButton ->
-                MagicKeyActions.applyLaunchAppMode(
-                    activity = this,
-                    pkg = pkg,
-                    label = label,
-                    statusLabel = statusLabel,
-                    sliderButton = sliderButton,
-                    refreshStatus = { refreshStatus() }
-                )
-            }
+            pkg = pkg,
+            label = label,
+            statusLabel = magicKeyStatusLabelRef ?: return,
+            refreshStatus = { refreshStatus() }
         )
     }
 
@@ -422,15 +504,42 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         }
     }
 
+    override fun readSavedLights() {
+        readSavedFanLight()
+        readSavedLogoLight()
+        readSavedShoulderLight()
+    }
+
+    private fun readSavedFanLight() {
+        val state = savedFanLedStateStorage(this)
+        fanLedEnabled = state.enabled
+        fanLedEffect = state.effect
+        fanLedColor = state.color
+    }
+
+    private fun readSavedLogoLight() {
+        val state = savedLogoLedStateStorage(this)
+        logoLedEnabled = state.enabled
+        logoLedEffect = state.effect
+        logoLedColor = state.color
+    }
+
+    private fun readSavedShoulderLight() {
+        val state = savedShoulderLedStateStorage(this)
+        shoulderLedEnabled = state.enabled
+        shoulderLedEffect = state.effect
+        shoulderLedColor = state.color
+    }
+
     private fun launchMainUi() {
         mainUiLaunched = true
         fanPowerEnabled = isFanPowerEnabledStorage(this)
+        autoFanCurveEnabled = isAutoFanEnabledStorage(this)
         QuickControls.onApplied = quickControlsApplied
+        AutoFanService.onLevelSet = autoFanMoved
         statusRefreshIntervalMs = RefreshIntervals.status(this)
 
-        glassBlurEnabledState.value = com.elitedarkkaiser.redmagic.ui.ThemePrefs.useGlassBlur(this)
         com.elitedarkkaiser.redmagic.ui.CardStyle.load(this)
-        glassEffectsState.value = com.elitedarkkaiser.redmagic.ui.GlassPrefs.effects(this)
         dockedBarState.value = com.elitedarkkaiser.redmagic.ui.ThemePrefs.useDockedBar(this)
         edgeBlurState.value = com.elitedarkkaiser.redmagic.ui.ThemePrefs.useEdgeBlur(this)
         backgroundTypeState.value = runCatching {
@@ -440,37 +549,22 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         }.getOrDefault(com.elitedarkkaiser.redmagic.ui.backgrounds.BackgroundType.NONE)
 
         MainUiStartup.applySavedHardwareState(
-            applySavedFanLedStateOnLaunch = {
-                val state = savedFanLedStateStorage(this)
-                fanLedEnabled = state.enabled
-                fanLedEffect = state.effect
-                fanLedColor = state.color
-            },
-            applySavedLogoLedStateOnLaunch = {
-                val state = savedLogoLedStateStorage(this)
-                logoLedEnabled = state.enabled
-                logoLedEffect = state.effect
-                logoLedColor = state.color
-            },
-            applySavedShoulderLedStateOnLaunch = {
-                val state = savedShoulderLedStateStorage(this)
-                shoulderLedEnabled = state.enabled
-                shoulderLedEffect = state.effect
-                shoulderLedColor = state.color
-            },
+            applySavedFanLedStateOnLaunch = { readSavedFanLight() },
+            applySavedLogoLedStateOnLaunch = { readSavedLogoLight() },
+            applySavedShoulderLedStateOnLaunch = { readSavedShoulderLight() },
             setUseFahrenheit = { value -> useFahrenheit = value },
             isUseFahrenheitSaved = { isUseFahrenheitStorage(this) }
         )
         // Opening the app writes nothing to the lights itself, but the service that keeps them may
         // have been ended since they were set.
         HardwareServiceActions.ensureFanLed(this)
+        // Android switches Accessibility off for an app it has had to stop, and Game Mode with it.
+        if (MasterSwitches.gameModeEnabled(this) && hasCachedRootAccessStorage(this)) GameModeActions.ensureAccess(this) { }
 
         val result = MainUiLauncher.launch(
             activity = this,
             dp = { value -> dp(value) },
             createHomeTab = { createHomeTab() },
-            createHardwareTab = { createHardwareTab() },
-            createSoftwareTab = { createSoftwareTab() },
             buildHeader = { screenHeader() },
             wrapWithGlassBar = { contentView -> glassBarHost(contentView) },
             onScrollDelta = { dy, y -> onContentScrollDelta(dy, y) }
@@ -483,6 +577,8 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
             // and is rebuilt, at its top, and coming back from one is arriving on a screen again.
             barSettleHandler.removeCallbacks(settleBar)
             barCollapse.settle(collapsed = false)
+            pageControls.pageChanged()
+            if (tabsOutOfDate) barSettleHandler.post { if (tabsOutOfDate && !isDestroyed) refreshTabColors() }
         }
         // A page's own scrolling folds the bar the way the tabs' does.
         com.elitedarkkaiser.redmagic.ui.PageHost.onPageScrolled(this) { dy, y ->
@@ -493,10 +589,8 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         homeTab = result.homeTab
         hardwareTab = result.hardwareTab
         softwareTab = result.softwareTab
+        redMagicOsTab = result.redMagicOsTab
         settingsTab = result.settingsTab
-
-        hardwareTabBuilt = false
-        softwareTabBuilt = false
 
         // An optimistic seed from the last known state, so an already-qualified device doesn't
         // flash the hardware-tab gate before the first live refreshStatus() check (below) lands
@@ -520,6 +614,89 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         // Charging Mode starts from boot, plug state, or explicit toggle.
     }
 
+    /** Home's quick menu is there only once what it does would work. */
+    private fun showQuickMenu() {
+        glassControls.quick = homeQuickMenu.takeIf { currentTab == "home" && rootAvailable && proAvailable }
+    }
+
+    private fun quickMenu(): List<com.elitedarkkaiser.redmagic.ui.glassbar.GlassControls.Quick> {
+        val balanced = com.elitedarkkaiser.redmagic.parts.PerformanceProfile.BALANCED
+        val performance = com.elitedarkkaiser.redmagic.parts.PerformanceProfile.PERFORMANCE
+        fun lit() = fanLedEnabled || logoLedEnabled || shoulderLedEnabled
+        fun raised() = com.elitedarkkaiser.redmagic.parts.PartsPrefs.profile(this) != balanced
+        fun fanRunsItself() = fanPowerEnabled && autoFanCurveEnabled
+        fun item(glyph: String, label: () -> String, run: () -> Unit) =
+            com.elitedarkkaiser.redmagic.ui.glassbar.GlassControls.Quick(glyph, label, run)
+        /** Off this thread, since both of these wait on a root shell. */
+        fun set(group: QuickControls.Group, value: String, done: String) {
+            Thread {
+                val why = QuickControls.set(this, group.key, value)
+                if (why == null) com.elitedarkkaiser.redmagic.ui.UiToast.info(this, done) else com.elitedarkkaiser.redmagic.ui.UiToast.error(this, why)
+            }.start()
+        }
+        return listOf(
+            item(com.elitedarkkaiser.redmagic.ui.Icons.LED, { if (lit()) "Lights off" else "Lights on" }) { setAllLights(!lit()) },
+            item(com.elitedarkkaiser.redmagic.ui.Icons.FAN, { if (fanRunsItself()) "Fan full speed" else "Fan automatic" }) {
+                if (fanRunsItself()) set(QuickControls.Group.FAN, "5", "Fan at full speed")
+                else set(QuickControls.Group.FAN, QuickControls.FAN_AUTO, "Fan on automatic")
+            },
+            item(com.elitedarkkaiser.redmagic.ui.Icons.PERF, { if (raised()) balanced.label else performance.label }) {
+                val to = if (raised()) balanced else performance
+                set(QuickControls.Group.PERFORMANCE, to.key, "${to.label} mode")
+            },
+            item(com.elitedarkkaiser.redmagic.ui.Icons.GAME_MODE,
+                { if (MasterSwitches.gameModeEnabled(this)) "Game Mode off" else "Game Mode on" }) {
+                val on = !MasterSwitches.gameModeEnabled(this)
+                // Through its own switch where there is one, so that the switch is right too.
+                val master = gameModeMaster.takeIf { hardwareTabBuilt }
+                if (master != null && master.enabled() && master.read() != on) master.write(on)
+                else MasterSwitches.setGameModeEnabled(this, on)
+            }
+        )
+    }
+
+    /** Every light off, or back on: the ones that were on when they were last switched off here. */
+    private fun setAllLights(on: Boolean) {
+        NormalLights.switchAll(this, on)
+        readSavedLights()
+        lightsSwitched {
+            applyFanLedPreviewIfEnabled()
+            applyLogoLedPreviewIfEnabled()
+            applyShoulderLedPreviewIfEnabled()
+        }
+    }
+
+    /** Off this thread, as each write waits on a root shell. */
+    private fun lightsSwitched(write: () -> Unit) = HardwareServiceActions.write {
+        write()
+        runOnUiThread {
+            if (fanLedEnabled || logoLedEnabled || shoulderLedEnabled) HardwareServiceActions.startFanLed(this)
+            else HardwareServiceActions.stopFanLed(this)
+            giveLightsBack()
+        }
+    }
+
+    private val lightsQueued = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** Shows a light as it has just been picked. Picks faster than it can be written are skipped, bar the last. */
+    private fun showLight(name: String, write: () -> Unit) {
+        if (!lightsQueued.add(name)) return
+        HardwareServiceActions.write {
+            lightsQueued.remove(name)
+            write()
+        }
+    }
+
+    /** The normal lights can be set while something else has them, which then puts its own on again. */
+    private fun giveLightsBack() {
+        when (LedOwnership.current(this)) {
+            LedOwner.CHARGING -> HardwareServiceActions.write { ChargingLedState.applyChargingProfile(applicationContext) }
+            LedOwner.CALL -> HardwareServiceActions.startCallLighting(this)
+            LedOwner.GAME_MODE -> GameModeActions.refresh(this)
+            LedOwner.NORMAL -> Unit
+        }
+    }
+
     private fun restoreFanCurveUiState() {
         selectedCurve = selectedCurveStorage(this)
         autoFanCurveEnabled = isAutoFanEnabledStorage(this)
@@ -539,24 +716,74 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         val result = com.elitedarkkaiser.redmagic.ui.HomeTabUi.create(
             com.elitedarkkaiser.redmagic.ui.HomeTabDeps(
                 scrollTabContainer = { scrollTabContainer() },
-                openTab = { tab -> switchTab(tab) },
+                openFeature = { title -> openFeature(title) },
                 isRedMagic10Pro = { isRedMagic10ProStorage(this) },
                 deviceCompatModelSummary = { deviceScanModelStorage(this) },
-                hasRootAccess = { rootCheckedThisLaunch && rootAvailable },
-                recheckDeviceCompatibility = { recheckDeviceCompatibility() }
+                hasRootAccess = { rootAvailable.takeIf { rootCheckedThisLaunch } },
+                recheckDeviceCompatibility = { recheckDeviceCompatibility() },
+                setLight = { light, on ->
+                    when (light) {
+                        0 -> switchFanLight(on)
+                        1 -> switchLogoLight(on)
+                        else -> switchTriggerLights(on)
+                    }
+                },
+                setFan = { level, done -> setFanFromHome(level, done) },
+                lastFanLevel = { lastFanLevelStorage(this) }
             )
         )
 
         homeStatsRefs = result.refs
+        // Room for the quick menu's button, over the end of what is on this tab.
+        result.view.apply { setPadding(paddingLeft, paddingTop, paddingRight, paddingBottom + dp(56)) }
 
         return result.view
+    }
+
+    /** The way the quick controls set it, which every page that shows the fan already follows. */
+    private fun setFanFromHome(level: Int, done: () -> Unit) = HardwareServiceActions.write {
+        val why = QuickControls.set(
+            this, QuickControls.Group.FAN.key, if (level > 0) level.toString() else QuickControls.FAN_OFF
+        )
+        if (why != null) com.elitedarkkaiser.redmagic.ui.UiToast.error(this, why)
+        // Behind what the change itself has to say, and before the fan is read again after it.
+        runOnUiThread {
+            done()
+            if (!isDestroyed) refreshAfterFanChange()
+        }
+    }
+
+    private fun switchFanLight(on: Boolean) {
+        fanLedEnabled = on
+        saveFanLedStateStorage(this, LedState(on, fanLedEffect, fanLedColor))
+        lightsSwitched { applyFanLedPreviewIfEnabled() }
+    }
+
+    private fun switchLogoLight(on: Boolean) {
+        logoLedEnabled = on
+        saveLogoLedStateStorage(this, LedState(on, logoLedEffect, logoLedColor))
+        lightsSwitched { applyLogoLedPreviewIfEnabled() }
+    }
+
+    private fun switchTriggerLights(on: Boolean) {
+        shoulderLedEnabled = on
+        saveShoulderLedStateStorage(this, LedState(on, shoulderLedEffect, shoulderLedColor))
+        lightsSwitched { applyShoulderLedPreviewIfEnabled() }
+    }
+
+    /** From Home, to where that is set. Back goes to Hardware. */
+    private fun openFeature(title: String) {
+        switchTab("hardware")
+        if (!hardwareTabBuilt) return
+        // The key's own switch is still being read when the tab has only just been made.
+        hardwareCards[title]?.takeIf { if (title == "Magic Key") MagicKeyRuntime.wanted(this) else it.master?.read() != false }
+            ?.let { com.elitedarkkaiser.redmagic.ui.PageHost.openFrom(it) }
     }
 
     private fun coolingTabDeps(container: LinearLayout): com.elitedarkkaiser.redmagic.ui.CoolingTabDeps {
         return com.elitedarkkaiser.redmagic.ui.CoolingTabDeps(
                 scrollTabContainer = { container },
 
-                subtleLabel = { text -> subtleLabel(text) },
 
                 getSelectedCurve = { selectedCurve },
                 setSelectedCurve = { value -> selectedCurve = value },
@@ -573,18 +800,21 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                 startAutoFanService = { HardwareServiceActions.startAutoFan(this) },
                 stopAutoFanService = { HardwareServiceActions.stopAutoFan(this) },
                 refreshStatus = { refreshStatus() },
+                fanChanged = { refreshAfterFanChange() },
                 updateManualCurveUiState = { updateManualCurveUiState() }
             )
     }
 
     private fun assignCoolingRefs(refs: com.elitedarkkaiser.redmagic.ui.CoolingTabUi.Refs) {
         curveStatusText = refs.curveStatusText
-        fanSeek = refs.fanSeek
-        autoCurveCheck = refs.autoCurveCheck
+        fanLevel = refs.fanLevel
         fanPowerSwitch = refs.fanPowerSwitch
         setFanPowerChecked = refs.setFanPowerChecked
         setAutoCurveChecked = refs.setAutoCurveChecked
         syncFanLevel = refs.syncFanLevel
+        stepFanLevel = refs.stepFanLevel
+        // What the fan was last found at, until it is next read: a step is from where it stands.
+        QuickControls.observedFanLevel(this)?.let(syncFanLevel)
         refreshCurveSelection = refs.refreshCurveSelection
         setCurveControlsEnabled = refs.setCurveControlsEnabled
         applyFanEnabledState = refs.applyFanEnabledState
@@ -594,71 +824,72 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         if (fanLedEnabled) {
             applyFanLedSelection(fanLedEffect, fanLedColor)
         } else {
-            HardwareController.setFanLedEnabled(false)
+            HardwareController.turnFanLedOff()
         }
     }
 
-    private fun applyLogoLedPreviewIfEnabled() {
-        if (logoLedEnabled) {
-            HardwareController.setLogoLedEffect(logoLedEffect, logoLedColor)
-        } else {
-            HardwareController.setLogoLedEnabled(false)
-        }
-    }
+    private fun applyLogoLedPreviewIfEnabled() =
+        LedPreview.apply(LiveLedPreview.Zone.LOGO, LedState(logoLedEnabled, logoLedEffect, logoLedColor))
 
-    private fun applyShoulderLedPreviewIfEnabled() {
-        if (shoulderLedEnabled) {
-            HardwareController.setShoulderLedEffect(shoulderLedEffect, shoulderLedColor)
-        } else {
-            HardwareController.setShoulderLedEnabled(false)
-        }
-    }
+    private fun applyShoulderLedPreviewIfEnabled() =
+        LedPreview.apply(LiveLedPreview.Zone.SHOULDER, LedState(shoulderLedEnabled, shoulderLedEffect, shoulderLedColor))
 
     /** Hardware, which is now all of it: cooling, the Magic Key and triggers, and lighting. */
     private fun createHardwareTab(): LinearLayout {
         val container = scrollTabContainer()
 
-        val cooling = com.elitedarkkaiser.redmagic.ui.CoolingTabUi.create(coolingTabDeps(container))
-        assignCoolingRefs(cooling.refs)
+        assignCoolingRefs(com.elitedarkkaiser.redmagic.ui.CoolingTabUi.create(coolingTabDeps(container)))
 
         addHardwareSections(container)
         val lightingCards = addLightingSections(container)
+        lightCards = lightingCards
 
         // Each master-switch section as one of Iconify's home cards, opening it as a page.
         com.elitedarkkaiser.redmagic.ui.SectionPages.convert(this, container,
             lightingCards + com.elitedarkkaiser.redmagic.ui.GameTriggerUi.card(this) +
                 com.elitedarkkaiser.redmagic.ui.HardwareCards.additional(this),
-            decorate = { com.elitedarkkaiser.redmagic.ui.HardwareCards.decorate(this, it) },
-            chips = com.elitedarkkaiser.redmagic.ui.HardwareCards.chips())
+            decorate = { item ->
+                if (item.title == "Game Mode") gameModeMaster = item.master
+                com.elitedarkkaiser.redmagic.ui.HardwareCards.decorate(this, item)
+                    .also { hardwareCards[item.title] = it }
+            })
 
         return container
     }
 
     /** The Magic Key, triggers and haptics. */
     private fun addHardwareSections(container: LinearLayout) {
-        val result = com.elitedarkkaiser.redmagic.ui.HardwareTabUi.create(
+        magicKeyStatusLabelRef = com.elitedarkkaiser.redmagic.ui.HardwareTabUi.create(
             this,
             com.elitedarkkaiser.redmagic.ui.HardwareTabDeps(
                 scrollTabContainer = { container },
 
                 showTriggerSetupDialog = { onChanged -> TriggerSetupDialog.show(this, onChanged) },
-                enableTriggersAndService = {
-                    val ok = HardwareController.enableTriggers()
+                enableTriggersAndService = { refused ->
                     HardwareServiceActions.startTriggers(this)
-                    refreshStatus()
-                    // Said only when it worked: the switch flips back on its own when it didn't,
-                    // and "enabled" beside a switch that is off read as the app contradicting itself.
-                    if (ok) Toast.makeText(this, "Triggers enabled", Toast.LENGTH_SHORT).show()
-                    else com.elitedarkkaiser.redmagic.ui.UiToast.error(
-                        this, "Couldn't turn on the triggers. Check root access."
-                    )
+                    HardwareServiceActions.write {
+                        val ok = HardwareController.enableTriggers()
+                        runOnUiThread {
+                            // Said only when it worked, and only if it is still wanted.
+                            if (!ok) {
+                                HardwareServiceActions.stopTriggers(this)
+                                com.elitedarkkaiser.redmagic.ui.UiToast.error(
+                                    this, "Couldn't turn on the triggers. Check root access."
+                                )
+                                refused()
+                            } else if (TriggerRootService.active) {
+                                Toast.makeText(this, "Triggers enabled", Toast.LENGTH_SHORT).show()
+                            }
+                            refreshStatus()
+                        }
+                    }
                 },
                 disableTriggersAndService = {
                     HardwareServiceActions.stopTriggers(this)
                     refreshStatus()
                     Toast.makeText(this, "Triggers disabled", Toast.LENGTH_SHORT).show()
                 },
-                isTriggersEnabled = { HardwareController.isTriggersEnabled() },
+                isTriggersEnabled = { HardwareServiceActions.triggersWanted(this) },
                 testHaptic = {
                     // At the strength the slider is set to, or the test would feel nothing like
                     // what the triggers actually do.
@@ -678,31 +909,27 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                 },
 
                 readMagicKeyModeLabel = { MagicKeyActions.readModeLabel(this) },
-                applyMagicKeyMode = { label, statusLabel, sliderButton ->
+                applyMagicKeyMode = { label, statusLabel ->
                     MagicKeyActions.applyMode(
                         activity = this,
                         label = label,
                         statusLabel = statusLabel,
-                        sliderButton = sliderButton,
                         refreshStatus = { refreshStatus() }
                     )
                 },
-                disableMagicKeyMode = { statusLabel, sliderButton ->
+                disableMagicKeyMode = { statusLabel ->
                     MagicKeyActions.disableMode(
                         activity = this,
                         statusLabel = statusLabel,
-                        sliderButton = sliderButton,
                         refreshStatus = { refreshStatus() }
                     )
                 },
                 resolveMagicKeyAppLabel = { pkg -> MagicKeyActions.resolveAppLabel(this, pkg) },
                 savedMagicKeyAppPackage = { savedMagicKeyAppPackageStorage(this) },
-                showMagicKeyAppPicker = { button -> showMagicKeyAppPicker(button) },
-                magicKeyOptions = { com.elitedarkkaiser.redmagic.ui.MagicKeyOptionsUi.create(this) }
+                showMagicKeyAppPicker = { showMagicKeyAppPicker() },
+                launchAppWithMagicKey = { pkg -> launchWithMagicKey(pkg, MagicKeyActions.resolveAppLabel(this, pkg)) }
             )
         )
-
-        magicKeyStatusLabelRef = result.refs.magicKeyStatusLabel
     }
 
     /** LED zones, Game Mode, call lighting and charging mode. */
@@ -712,34 +939,13 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
             com.elitedarkkaiser.redmagic.ui.LightingTabDeps(
                 scrollTabContainer = { container },
                 getFanLedEnabled = { fanLedEnabled },
-                setFanLedEnabled = { enabled ->
-                    fanLedEnabled = enabled
-                    saveFanLedStateStorage(this, LedState(enabled, fanLedEffect, fanLedColor))
-                    applyFanLedPreviewIfEnabled()
-                    if (fanLedEnabled || logoLedEnabled || shoulderLedEnabled)
-                        HardwareServiceActions.startFanLed(this)
-                    else HardwareServiceActions.stopFanLed(this)
-                },
+                setFanLedEnabled = { enabled -> switchFanLight(enabled) },
                 getLogoLedEnabled = { logoLedEnabled },
-                setLogoLedEnabled = { enabled ->
-                    logoLedEnabled = enabled
-                    saveLogoLedStateStorage(this, LedState(enabled, logoLedEffect, logoLedColor))
-                    applyLogoLedPreviewIfEnabled()
-                    if (fanLedEnabled || logoLedEnabled || shoulderLedEnabled)
-                        HardwareServiceActions.startFanLed(this)
-                    else HardwareServiceActions.stopFanLed(this)
-                },
+                setLogoLedEnabled = { enabled -> switchLogoLight(enabled) },
                 getShoulderLedEnabled = { shoulderLedEnabled },
-                setShoulderLedEnabled = { enabled ->
-                    shoulderLedEnabled = enabled
-                    saveShoulderLedStateStorage(this, LedState(enabled, shoulderLedEffect, shoulderLedColor))
-                    applyShoulderLedPreviewIfEnabled()
-                    if (fanLedEnabled || logoLedEnabled || shoulderLedEnabled)
-                        HardwareServiceActions.startFanLed(this)
-                    else HardwareServiceActions.stopFanLed(this)
-                },
+                setShoulderLedEnabled = { enabled -> switchTriggerLights(enabled) },
                 getGameModeEnabled = { MasterSwitches.gameModeEnabled(this) },
-                setGameModeEnabled = { MasterSwitches.setGameModeEnabled(this, it) },
+                setGameModeEnabled = { enabled, refused -> MasterSwitches.setGameModeEnabled(this, enabled, refused) },
                 showFanLedDialog = { showFanLedDialog() },
                 showLogoLedDialog = { showLogoLedDialog() },
                 showShoulderLedDialog = { showShoulderLedDialog() },
@@ -747,7 +953,7 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                 gameModeEditor = {
                     GameModeUi.editor(this, getSavedGameModeProfileStorage(this)) { profile ->
                         saveGameModeProfileStorage(this, profile)
-                        GameModeActions.startServiceSilentlyIfPermitted(this)
+                        GameModeActions.refresh(this)
                     }
                 },
                 gameModeAppsSummary = { gameModeAppsSummaryStorage(this) },
@@ -759,7 +965,7 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                 },
                 chargingEditor = { ChargingLedActions.editor(this) },
                 getCallLightingEnabled = { CallLightingState.isEnabled(this) },
-                setCallLightingEnabled = { enabled ->
+                setCallLightingEnabled = { enabled, refused ->
                     CallLightingState.setEnabled(this, enabled)
                     if (enabled) {
                         // The service watches the phone, which needs READ_PHONE_STATE granted at
@@ -773,20 +979,22 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                                     this,
                                     "Call lighting needs phone permission"
                                 )
+                                refused()
                             }
                         }
                     } else {
-                        CallLightingState.setActive(this, false)
-                        HardwareServiceActions.stopCallLighting(this)
+                        HardwareServiceActions.endCallLighting(this)
                     }
                 },
                 getPauseFanDuringCalls = { CallLightingState.shouldPauseFanDuringCalls(this) },
                 setPauseFanDuringCalls = { enabled ->
                     CallLightingState.setPauseFanDuringCalls(this, enabled)
+                    // A call that is going on follows at once.
+                    if (CallLightingState.isActive(this)) HardwareServiceActions.startCallLighting(this)
                 },
                 callLightingEditor = { CallLightingProfileUi.editor(this) }
             )
-        ).lightCards
+        )
 
     private fun createSettingsTab(): LinearLayout {
         return com.elitedarkkaiser.redmagic.ui.SettingsTabUi.create(
@@ -803,10 +1011,8 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                         switched.getOrDefault(false) -> refreshTabColors()
                     }
                 },
-                onGlassBlurChanged = { value -> glassBlurEnabledState.value = value },
                 onBarStyleChanged = { value -> dockedBarState.value = value },
                 onEdgeBlurChanged = { value -> edgeBlurState.value = value },
-                onGlassEffectsChanged = { value -> glassEffectsState.value = value },
                 onBackgroundAnimationChanged = { type -> backgroundTypeState.value = type },
                 onPureBlackChanged = { refreshTabColors() },
                 onPaletteChanged = {
@@ -856,9 +1062,43 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         return com.elitedarkkaiser.redmagic.ui.SoftwareTabUi.create(
             com.elitedarkkaiser.redmagic.ui.SoftwareTabDeps(
                 scrollTabContainer = { scrollTabContainer() },
-                activity = { this }
+                activity = { this },
+                redMagicOs = HardwareController.onRedMagicOs,
+                rebuild = {
+                    if (!isFinishing && !isDestroyed) {
+                        softwareTabBuilt = false
+                        if (currentTab == "software") switchTab(currentTab)
+                    }
+                }
             )
         ).view
+    }
+
+    private fun createRedMagicOsTab(): LinearLayout =
+        com.elitedarkkaiser.redmagic.ui.RedMagicOsTabUi.create(this, scrollTabContainer()) {
+            if (!isFinishing && !isDestroyed) {
+                redMagicOsTabBuilt = false
+                if (currentTab == "redmagicos") switchTab(currentTab)
+            }
+        }
+
+    private fun lightPageClosed() {
+        if (fanLedEnabled || logoLedEnabled || shoulderLedEnabled) startLightsAfterPage()
+        else HardwareServiceActions.stopFanLed(this)
+        // After whatever was picked last has been written.
+        if (!com.elitedarkkaiser.redmagic.ui.PageHost.swappingOut) {
+            HardwareServiceActions.write { runOnUiThread { giveLightsBack() } }
+        }
+    }
+
+    /**
+     * Has the service write the lights again, as closing a light's page does. Not on the way to
+     * another light's page: everything has been written as it was picked, and writing it all again
+     * takes long enough to hold up the page coming in.
+     */
+    private fun startLightsAfterPage() {
+        if (com.elitedarkkaiser.redmagic.ui.PageHost.swappingOut) HardwareServiceActions.ensureFanLed(this)
+        else HardwareServiceActions.startFanLed(this)
     }
 
     private fun showLogoLedDialog() {
@@ -867,13 +1107,9 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                 logoLedEffect = state.effect
                 logoLedColor = state.color
                 saveLogoLedStateStorage(this, LedState(logoLedEnabled, logoLedEffect, logoLedColor))
-                applyLogoLedPreviewIfEnabled()
+                showLight("logo") { applyLogoLedPreviewIfEnabled() }
             },
-            onClosed = {
-                if (fanLedEnabled || logoLedEnabled || shoulderLedEnabled)
-                    HardwareServiceActions.startFanLed(this)
-                else HardwareServiceActions.stopFanLed(this)
-            })
+            onClosed = { lightPageClosed() })
     }
 
     private fun showShoulderLedDialog() {
@@ -882,13 +1118,9 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                 shoulderLedEffect = state.effect
                 shoulderLedColor = state.color
                 saveShoulderLedStateStorage(this, LedState(shoulderLedEnabled, shoulderLedEffect, shoulderLedColor))
-                applyShoulderLedPreviewIfEnabled()
+                showLight("shoulder") { applyShoulderLedPreviewIfEnabled() }
             },
-            onClosed = {
-                if (fanLedEnabled || logoLedEnabled || shoulderLedEnabled)
-                    HardwareServiceActions.startFanLed(this)
-                else HardwareServiceActions.stopFanLed(this)
-            })
+            onClosed = { lightPageClosed() })
     }
 
     private fun showFanLedDialog() {
@@ -898,11 +1130,9 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
             currentColor = { fanLedColor },
             setEffect = { value -> fanLedEffect = value },
             setColor = { value -> fanLedColor = value },
-            applyPreviewIfEnabled = { applyFanLedPreviewIfEnabled() },
+            applyPreviewIfEnabled = { showLight("fan") { applyFanLedPreviewIfEnabled() } },
             saveState = { saveFanLedStateStorage(this, LedState(fanLedEnabled, fanLedEffect, fanLedColor)) },
-            startFanLedService = { HardwareServiceActions.startFanLed(this) },
-            stopFanLedService = { HardwareServiceActions.stopFanLed(this) },
-            anyLedEnabled = { fanLedEnabled || logoLedEnabled || shoulderLedEnabled },
+            onClosed = { lightPageClosed() },
             setDialogRefresh = { callback -> dialogRefreshFanLed = callback },
             deps = FanLedDialogUi.Deps(
                 colorDot = { colorId, hex, onClick -> colorDot(colorId, hex, onClick) },
@@ -912,12 +1142,10 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
     }
 
     private fun applyFanPreset(effectValue: String) {
-        fanLedEnabled = true
-        fanLedEffect = "preset:$effectValue"
         fanLedColor = -1
 
         HardwareController.setFanLedStockPreset(effectValue)
-        dialogRefreshFanLed?.invoke()
+        runOnUiThread { dialogRefreshFanLed?.invoke() }
     }
 
     private fun colorDot(colorId: Int, hex: String, onClick: () -> Unit): View {
@@ -955,16 +1183,28 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         return newTab
     }
 
+    /** The tabs are to be built again once the page over them has closed. */
+    private var tabsOutOfDate = false
+
     /**
      * Rebuilds every tab's Views from scratch so a colour-only appearance change (Pure Black)
-     * takes effect immediately, rather than the recreate() theme mode and dynamic colour still
-     * need (both only take hold on a fresh Activity: night-mode resource qualifiers and the
-     * DynamicColors precondition are both resolved once, at Activity creation).
+     * takes effect immediately.
      */
     private fun refreshTabColors() {
+        // A page that a card opened works the switches and sliders of the tab it came from. Built
+        // again under it, the tab would have new ones, and the page would be left with the old.
+        // A Settings page is drawn again along with its tab, and has to be: it is where colours change.
+        tabsOutOfDate = currentTab != "settings" &&
+            com.elitedarkkaiser.redmagic.ui.PageHost.cardPageOpen(this)
+        if (tabsOutOfDate) {
+            appearanceVersion.intValue++
+            return
+        }
+        homeStatsRefs?.closeDrawer?.invoke()
         homeTab = replaceTab(homeTab, createHomeTab())
         hardwareTabBuilt = false
         softwareTabBuilt = false
+        redMagicOsTabBuilt = false
         settingsTabBuilt = false
         switchTab(currentTab)
         refreshStatus()
@@ -1009,22 +1249,34 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                 }
             }
 
+            "redmagicos" -> {
+                if (gated) {
+                    redMagicOsTab = replaceTab(redMagicOsTab, createRootGateTab("RedMagic OS"))
+                    redMagicOsTabBuilt = false
+                } else if (!redMagicOsTabBuilt) {
+                    redMagicOsTab = replaceTab(redMagicOsTab, createRedMagicOsTab())
+                    redMagicOsTabBuilt = true
+                }
+            }
+
         }
 
         homeTab.visibility = if (tab == "home") View.VISIBLE else View.GONE
         hardwareTab.visibility = if (tab == "hardware") View.VISIBLE else View.GONE
         softwareTab.visibility = if (tab == "software") View.VISIBLE else View.GONE
+        redMagicOsTab.visibility = if (tab == "redmagicos") View.VISIBLE else View.GONE
         settingsTab.visibility = if (tab == "settings") View.VISIBLE else View.GONE
 
         animateTabIn(tab)
 
         headerRef?.text = screenTitles[tab] ?: "Redmagic Tools"
-        // Settings has no tab in the bar, so leave the selection where it was: the bar still shows
-        // which destination you will return to.
+        // Settings is not one of these, so the index stays where it was: that is the tab Back
+        // returns to.
         val barIndex = bottomBarTabs.indexOf(tab)
         if (barIndex >= 0) bottomBarSelectedIndex.intValue = barIndex
         settingsBackCallback.isEnabled = tab == "settings"
         isOnSettingsTab.value = tab == "settings"
+        showQuickMenu()
         // A new screen starts with the bar out, whatever the last one's scrolling left it as.
         barSettleHandler.removeCallbacks(settleBar)
         barCollapse.settle(collapsed = false)
@@ -1033,11 +1285,9 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
     /**
      * The order the destinations sit in, which is what decides which way a switch moves.
      *
-     * Settings is last rather than absent: it has no tab in the bar, but it is still somewhere you
-     * go and come back from, and having it off the end means it enters from the same side every
-     * time and leaves from the other.
+     * Settings is last, as it is in the bar.
      */
-    private val tabOrder = listOf("home", "hardware", "software", "settings")
+    private val tabOrder = listOf("home", "hardware", "software", "redmagicos", "settings")
 
     /** Where the last switch left us, so the next one knows its direction. */
     private var lastTabIndex = 0
@@ -1053,6 +1303,7 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         val view = when (tab) {
             "hardware" -> hardwareTab
             "software" -> softwareTab
+            "redmagicos" -> redMagicOsTab
             "settings" -> settingsTab
             else -> homeTab
         }
@@ -1119,19 +1370,23 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         return container
     }
 
-    // Tab identifiers in the order the glass bar displays/drags across them.
-    private val bottomBarTabs = listOf("home", "hardware", "software")
+    // Tab identifiers in the order the glass bar displays/drags across them. RedMagic OS is there
+    // only on RedMagic OS.
+    private val bottomBarTabs by lazy {
+        listOfNotNull("home", "hardware", "software", "redmagicos".takeIf { HardwareController.onRedMagicOs })
+    }
     private val screenTitles = mapOf(
         "home" to "Redmagic Tools",
         "hardware" to "Hardware",
         "software" to "Software",
+        "redmagicos" to "RedMagic OS",
         "settings" to "Settings"
     )
 
     /**
-     * The large top app bar's title -- headlineMedium, regular weight -- naming the current screen,
-     * on the 16dp keyline the content under it starts from. PageHost titles a page the same way,
-     * at the same height, so moving between a tab and a page never moves the title.
+     * The large top app bar's title -- headlineLarge -- naming the current screen, on the 16dp
+     * keyline the content under it starts from. PageHost titles a page the same way, at the same
+     * height, so moving between a tab and a page never moves the title.
      */
     private fun screenHeader(): TextView {
         return TextView(this).apply {
@@ -1143,10 +1398,8 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
     private val bottomBarSelectedIndex = mutableIntStateOf(0)
 
     /**
-     * True while Settings is the visible tab. Settings has no bar tab of its own (reached only via
-     * the FAB), so [switchTab] updates this directly rather than it falling out of
-     * [bottomBarSelectedIndex] the way the real bar tabs do -- read by the bar to mark Settings as
-     * the selected destination and take the indicator off the tab it was opened from.
+     * True while Settings is the visible tab. Kept apart from [bottomBarSelectedIndex], which goes
+     * on saying which tab Back returns to -- read by the bar to mark Settings as the picked tab.
      */
     private val isOnSettingsTab = mutableStateOf(false)
 
@@ -1190,12 +1443,8 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
      * Settings options that only affect the glass-bar Compose layer (see glassBarHost) rather
      * than any of this app's hand-drawn Views. Read live by that Compose content instead of the
      * plain ThemePrefs value it used to read once, so toggling either updates the screen
-     * immediately -- unlike theme mode or dynamic colour, which only take effect on a fresh
-     * Activity (see restartForTheme) since Android resolves both once, at Activity creation.
+     * immediately.
      */
-    private val glassBlurEnabledState = mutableStateOf(false)
-
-    /** Whether content blurs under the top edge and the bottom bar; swapped live from Settings. */
     private val edgeBlurState = mutableStateOf(true)
     private val backgroundTypeState =
         mutableStateOf(com.elitedarkkaiser.redmagic.ui.backgrounds.BackgroundType.NONE)
@@ -1223,15 +1472,6 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
     private val loadingMessageState = mutableStateOf("Starting up…")
 
     /**
-     * The blur/refraction numbers the glass bars are drawn with, as set in the Glass playground.
-     * Held as state so the bars redraw with new values on the next frame; reloaded in [onResume]
-     * because the playground is an Activity of its own, and coming back from it is the moment its
-     * changes have to land.
-     */
-    private val glassEffectsState =
-        mutableStateOf(com.elitedarkkaiser.redmagic.ui.GlassPrefs.DEFAULT)
-
-    /**
      * The name of the page open over the tabs, or null when none is.
      *
      * Drives the bottom bar's back mode: while a page is open the bar stops being a tab row and
@@ -1241,17 +1481,11 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
     private val openPageTitleState = mutableStateOf<String?>(null)
 
     /**
-     * NPatch-style (github.com/Gio470/NPatch, branch `miuix`) floating glass bottom bar, ported
-     * to Compose/View interop in [com.elitedarkkaiser.redmagic.ui.glassbar.GlassBottomBar] since
-     * the rest of this app is plain Android Views. Replaces the old hand-drawn pill nav row.
-     */
-    /**
      * Wraps the app's classic-View content in a Compose host so the glass bar can record it into
      * the backdrop layer it samples — the bar only refracts content that lives inside its own
      * Compose tree (see GlassBarScaffold).
      */
     private fun glassBarHost(contentView: View): View {
-        val content = contentView
         return ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
@@ -1274,47 +1508,37 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                     secondaryAccent = ComposeColor(m3.secondary),
                     tertiaryAccent = ComposeColor(m3.tertiary),
                     // What Dynamic tint colours the glass with: the accent as the theme has it.
-                    tintSource = ComposeColor(m3.primary)
+                    tintSource = ComposeColor(m3.primary),
+                    onButtonOn = ComposeColor(m3.onPrimary)
                 )
                 GlassBarScaffold(
-                    contentView = content,
+                    contentView = contentView,
                     backgroundType = backgroundTypeState.value,
-                    isBlurEnabled = com.elitedarkkaiser.redmagic.ui.glassbar.isGlassBlurSupported() &&
-                        glassBlurEnabledState.value,
+                    isBlurEnabled = com.elitedarkkaiser.redmagic.ui.GlassPrefs.on,
                     // Home is the only tab that shows loading placeholders.
                     isLoading = {
                         isInitialStatusLoad.value && bottomBarSelectedIndex.intValue == 0
                     },
                     collapse = barCollapse,
                     onSettings = {
-                        com.elitedarkkaiser.redmagic.ui.UiSounds.play(
-                            this@MainActivity, com.elitedarkkaiser.redmagic.ui.UiSounds.Sound.TAB
-                        )
-                        com.elitedarkkaiser.redmagic.ui.UiHaptics.perform(
-                            window.decorView, com.elitedarkkaiser.redmagic.ui.UiHaptics.Kind.NAV
-                        )
-                        // Tapped again from Settings: back to the tab it was opened from.
-                        switchTab(
-                            if (isOnSettingsTab.value) bottomBarTabs[bottomBarSelectedIndex.intValue]
-                            else "settings"
-                        )
+                        // A tab like the others: pressed again from Settings, it stays there.
+                        if (!isOnSettingsTab.value) {
+                            com.elitedarkkaiser.redmagic.ui.UiSounds.play(
+                                this@MainActivity, com.elitedarkkaiser.redmagic.ui.UiSounds.Sound.TAB
+                            )
+                            com.elitedarkkaiser.redmagic.ui.UiHaptics.perform(
+                                window.decorView, com.elitedarkkaiser.redmagic.ui.UiHaptics.Kind.NAV
+                            )
+                            switchTab("settings")
+                        }
                     },
                     isOnSettings = { isOnSettingsTab.value },
-                    // The folded bar's bubble was tapped. The bar brings itself back out; this is
-                    // the tap's sound and vibration.
-                    onBarExpand = {
-                        com.elitedarkkaiser.redmagic.ui.UiSounds.play(
-                            this@MainActivity, com.elitedarkkaiser.redmagic.ui.UiSounds.Sound.CLICK
-                        )
-                        com.elitedarkkaiser.redmagic.ui.UiHaptics.perform(
-                            window.decorView, com.elitedarkkaiser.redmagic.ui.UiHaptics.Kind.TAP
-                        )
-                    },
                     dockedBar = { dockedBarState.value },
                     edgeBlur = { edgeBlurState.value },
                     loadingMessage = { loadingMessageState.value },
-                    effects = { glassEffectsState.value },
+                    effects = { com.elitedarkkaiser.redmagic.ui.GlassPrefs.now },
                     backTitle = { openPageTitleState.value },
+                    controls = glassControls,
                     onBack = {
                         com.elitedarkkaiser.redmagic.ui.UiHaptics.perform(
                             window.decorView, com.elitedarkkaiser.redmagic.ui.UiHaptics.Kind.TAP
@@ -1324,7 +1548,7 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                     // One per entry in bottomBarTabs, in the same order: onSelected indexes
                     // straight into that list, so a bar with more tabs than the list has walks off
                     // the end of it.
-                    tabs = listOf(
+                    tabs = listOfNotNull(
                         GlassBottomBarTab(
                             com.elitedarkkaiser.redmagic.ui.Icons.HOME, "Home"
                         ),
@@ -1336,7 +1560,10 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                         // than the one hand-authored vector it used to need.
                         GlassBottomBarTab(
                             com.elitedarkkaiser.redmagic.ui.Icons.SOFTWARE, "Software"
-                        )
+                        ),
+                        GlassBottomBarTab(
+                            "", "RedMagic OS", com.elitedarkkaiser.redmagic.ui.glassbar.RedMagicMark
+                        ).takeIf { "redmagicos" in bottomBarTabs }
                     ),
                     selectedIndex = { bottomBarSelectedIndex.intValue },
                     onSelected = { index ->
@@ -1378,20 +1605,21 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
             val rooted = RootShell.hasRoot()
             val isPro = isRedMagic10ProStorage(this)
             if (rooted && isPro) FreshInstallDefaults.initializeDeviceControls(this)
+            if (rooted) UninstallCleanup.sync(this)
             setCachedRootAccessStorage(this, rooted)
             val compatModelSummary = deviceScanModelStorage(this)
             // The fan's enable node is not the master switch, and reading it as one is what made
             // the Cooling tab fight itself: setFanLevel(0) writes `0 > fan_enable` as well as the
-            // level, so a fan sitting at level 0 -- a perfectly ordinary place for the slider, and
-            // where the Quiet curve parks it below 95F -- reads back as "off". Taken as intent
-            // that switched the master off, which folded the Fan section shut mid-drag and stood
-            // auto mode down with it.
+            // level, so a fan sitting at level 0 -- a perfectly ordinary place for it, and
+            // where automatic control parks it below 95F -- reads back as "off". Taken as intent
+            // that switched the master off, which stood auto mode down with it.
             val fanReadStartedAt = android.os.SystemClock.uptimeMillis()
             val fan = HardwareController.readFanStatus()
             val fanEnabled = fan.enabled
             val fanLevel = fan.level ?: 0
             val forcedCooling = com.elitedarkkaiser.redmagic.parts.CoolingOverrides.floor > 0
-            val fanIntent = if (forcedCooling) fanPowerEnabled else if (fanLevel > 0) fanEnabled else fanPowerEnabled
+            // Automatic control stops the fan by itself too, and is only on with the fan on.
+            val fanIntent = if (forcedCooling) fanPowerEnabled else if (isAutoFanEnabledStorage(this)) true else if (fanLevel > 0) fanEnabled else fanPowerEnabled
             // Kept in sync rather than only ever written true, so the fan being switched off from
             // outside the app (Magic Key, another root tool) is picked up rather than latched past
             // -- but never from a reading a write has already overtaken, or the app persists the
@@ -1403,11 +1631,10 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
             val tempF = fan.tempF
             runOnUiThread {
                 if (request != readinessRequests.get() || isFinishing || isDestroyed) return@runOnUiThread
-                val rpm = when {
-                    rpmRaw == null -> lastDisplayedRpm.takeIf { it >= 0 }
-                    lastDisplayedRpm < 0 -> rpmRaw
-                    else -> ((lastDisplayedRpm * 0.7) + (rpmRaw * 0.3)).toInt()
-                }
+                // As read, not evened out over the passes: they are too far apart for that, and it
+                // went on showing a speed for minutes after the fan had stopped.
+                val rpm = if (!fanEnabled || fan.level == 0) 0
+                    else rpmRaw ?: lastDisplayedRpm.takeIf { it >= 0 }
 
                 if (rpm != null) lastDisplayedRpm = rpm
                 // For the Hardware tab's cards, which read the poll rather than run their own.
@@ -1418,19 +1645,17 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                     if (forcedCooling) fanEnabled else fanIntent
                 )
 
-                homeStatsRefs?.let { refs ->
-                    com.elitedarkkaiser.redmagic.ui.HomeTabUi.applyTemperature(
-                        refs.tempGauge,
-                        tempF,
-                        if (tempF != null) {
-                            TempFormat.formatDisplayTempFromF(tempF, useFahrenheit)
-                        } else {
-                            "--"
-                        }
-                    )
-                    com.elitedarkkaiser.redmagic.ui.HomeTabUi.applyFan(
-                        refs.fanGauge, fanLevel, rpm, if (forcedCooling) fanEnabled else fanIntent
-                    )
+                homeStatsRefs?.phone?.let { phone ->
+                    phone.showTemperature(tempF, tempF?.let { TempFormat.formatDisplayTempFromF(it, useFahrenheit) } ?: "--")
+                    phone.showRpm(rpm)
+                    // As below: not from a reading that a change has overtaken.
+                    if (HardwareController.fanStateSettledSince(fanReadStartedAt)) {
+                        val chosen = com.elitedarkkaiser.redmagic.parts.CoolingOverrides.chosenUnderFloor()
+                        phone.showFan(
+                            if (forcedCooling) fanEnabled else fanIntent, fanLevel,
+                            automatic = isAutoFanEnabledStorage(this) || (chosen != null && chosen < fanLevel)
+                        )
+                    }
                 }
 
                 // Checked again here rather than reused from the worker thread: a write can land
@@ -1440,7 +1665,7 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                 // right, not a control the app is about to write back to the hardware.
                 if (!forcedCooling && com.elitedarkkaiser.redmagic.parts.CoolingOverrides.floor == 0 && HardwareController.fanStateSettledSince(fanReadStartedAt)) {
                     syncFanLevel(fanLevel)
-                    // A level set by hand is saved nowhere, so the quick controls notification
+                    // A level set by hand is saved nowhere, so the notification
                     // is told what the fan was found at. Free when it has not changed.
                     QuickControls.onFanObserved(this, fanLevel)
 
@@ -1451,6 +1676,10 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                     }
                 }
 
+                // While something else holds the fan up, the level underneath is the one chosen.
+                if (forcedCooling) com.elitedarkkaiser.redmagic.parts.CoolingOverrides.chosenUnderFloor()?.let(syncFanLevel)
+
+                pageControls.sync()
                 applyHeroState(rooted, isPro)
                 updateDeviceCompatUi(isPro, compatModelSummary, rooted)
                 setGateState(rooted, isPro)
@@ -1476,7 +1705,7 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
         }.start()
     }
 
-    /** Re-scans device model/root state on demand (Home tab's "Recheck compatibility" button). */
+    /** Re-scans device model/root state on demand (the line under the phone's name on Home). */
     private fun recheckDeviceCompatibility() {
         homeStatsRefs?.compat?.beginCheck()
         val request = readinessRequests.incrementAndGet()
@@ -1517,6 +1746,7 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
             refreshMemoryStats()
         }
         if (changed && currentTab != "home") switchTab(currentTab)
+        showQuickMenu()
     }
 
     /** A tab's content column. The tabs share MainUiLauncher's scroller, so this one does not scroll. */
@@ -1583,9 +1813,11 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
                 val refs = homeStatsRefs ?: return@runOnUiThread
 
                 refs.ramValue.text = "${memory.usedPercent}%"
-                refs.ramBar.setPercent(memory.usedPercent)
-                refs.ramDetail.text = "${SystemStats.formatBytes(memory.usedBytes)} of " +
-                    "${SystemStats.formatBytes(memory.totalBytes)} used"
+                val used = SystemStats.formatBytes(memory.usedBytes)
+                val total = SystemStats.formatBytes(memory.totalBytes)
+                refs.ramDetail.text = "$used\nof $total"
+                refs.ramRowValue.text = "$used / $total · ${memory.usedPercent}%"
+                refs.ramRowBar.setPercent(memory.usedPercent)
 
                 refs.swapValue.text = if (memory.swapTotalBytes <= 0L) {
                     "Not configured"
@@ -1609,14 +1841,6 @@ class MainActivity : ComponentActivity(), NotificationAccess.Host, CallLightingP
      */
     private fun applyHeroState(rooted: Boolean, isPro: Boolean) {
         homeStatsRefs?.setAvailability?.invoke(rooted, isPro)
-    }
-
-    private fun subtleLabel(text: String): TextView {
-        return TextView(this).apply {
-            this.text = text
-            m3.styleText(this, M3.Type.labelLarge, m3.onSurfaceVariant)
-            setPadding(0, dp(8), 0, 0)
-        }
     }
 
     private fun dp(value: Int): Int {

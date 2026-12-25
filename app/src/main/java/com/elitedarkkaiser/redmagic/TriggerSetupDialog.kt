@@ -31,7 +31,7 @@ internal object TriggerSetupDialog {
             "R: ${label(prefs.getString("right_trigger", "VOL_UP"))}"
     }
 
-    fun show(activity: android.app.Activity, onChanged: () -> Unit = {}) {
+    fun show(activity: android.app.Activity, onChanged: () -> Unit) {
         val prefs = activity.getSharedPreferences("triggers", Context.MODE_PRIVATE)
         val m3 = M3(activity)
         val hero = FeatureHero(activity, Icons.TRIGGERS, CardShape.CLOVER)
@@ -59,7 +59,7 @@ internal object TriggerSetupDialog {
         }
 
         val panel = M3Dialog.panel(activity).apply {
-            addView(M3Dialog.header(activity, "Trigger actions", glyph = Icons.TRIGGERS))
+            addView(M3Dialog.header(activity, "Trigger actions"))
             addView(hero)
             addView(triggerCard("Left trigger", Icons.ARROW_LEFT, "left_trigger", "VOL_DOWN",
                 "left_intent_unlock_tap_count", listOf(1, 2, 3, 4), 1))

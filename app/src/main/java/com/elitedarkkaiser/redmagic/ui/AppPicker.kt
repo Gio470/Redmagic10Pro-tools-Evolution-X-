@@ -84,7 +84,8 @@ internal object AppPicker {
         selectedTag: String = "Selected",
         /** Packages to mark as selected in single mode, when more than [Mode.Single.current]. */
         marked: Set<String> = emptySet(),
-        load: (Context) -> List<AppEntry> = ::launchable
+        /** However it closes, and before a pick is handed over. */
+        onClosed: () -> Unit = {}
     ) {
         val m3 = M3(activity)
         lateinit var panel: Panel
@@ -248,7 +249,7 @@ internal object AppPicker {
         }
 
         val content = M3Dialog.panel(activity).apply {
-            addView(M3Dialog.header(activity, title, supporting, Icons.APP_LIST))
+            addView(M3Dialog.header(activity, title, supporting))
             addView(M3Dialog.vGap(activity, 16))
             addView(search)
             if (filters.size > 1) {
@@ -264,10 +265,11 @@ internal object AppPicker {
         }
         render()
         panel = M3Dialog.show(activity, content)
+        panel.setOnDismissListener { onClosed() }
 
         val context = activity.applicationContext
         Thread({
-            val loaded = runCatching { load(context) }.getOrDefault(emptyList())
+            val loaded = runCatching { launchable(context) }.getOrDefault(emptyList())
             activity.runOnUiThread {
                 if (activity.isDestroyed || !panel.isShowing) return@runOnUiThread
                 entries = loaded

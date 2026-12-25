@@ -1,14 +1,19 @@
 package com.elitedarkkaiser.redmagic
 
 import android.content.Context
-import android.content.Intent
 import com.elitedarkkaiser.redmagic.storage.AppPrefs
 import java.util.concurrent.TimeUnit
 
 internal object MagicKeyRuntime {
-    private const val MODE = "magic_key_root_mode"
+    internal const val MODE = "magic_key_root_mode"
     private const val REVERSE = "magic_key_reverse"
     @Volatile var status = "Not running"
+
+    /** What the listener reports while all is well. */
+    const val LISTENING = "Listening for slider movements"
+
+    /** Its [status] while it is running and that says something is wrong. */
+    @Volatile var problem: String? = null
     @Volatile var input = ""
     private fun prefs(context: Context) = context.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
     fun reversed(context: Context) = prefs(context).getBoolean(REVERSE, false)
@@ -34,8 +39,8 @@ internal object MagicKeyRuntime {
     }
 
     fun sync(context: Context): Boolean = runCatching {
-        val intent = Intent(context, MagicKeyService::class.java)
-        if (wanted(context)) context.startForegroundService(intent) else context.stopService(intent)
+        if (wanted(context)) AppNotice.start(context, MagicKeyService::class.java)
+        else AppNotice.stop(context, MagicKeyService::class.java)
         true
     }.getOrElse { status = "Could not start: ${it.message}"; false }
 

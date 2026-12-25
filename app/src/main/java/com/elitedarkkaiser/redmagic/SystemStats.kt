@@ -23,7 +23,6 @@ object SystemStats {
 
     data class CpuInfo(
         val soc: String,
-        val abi: String,
         val arch: String,
         val cores: Int,
         val governor: String?,
@@ -84,7 +83,6 @@ object SystemStats {
 
         return CpuInfo(
             soc = soc(),
-            abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown",
             arch = System.getProperty("os.arch") ?: "Unknown",
             cores = cachedCoreDirs?.size ?: Runtime.getRuntime().availableProcessors(),
             governor = readText("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"),

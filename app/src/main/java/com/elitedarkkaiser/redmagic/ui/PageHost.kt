@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Rect
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -16,6 +17,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.doOnLayout
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.appbar.AppBarLayout
 import java.util.WeakHashMap
@@ -23,7 +25,29 @@ import java.util.WeakHashMap
 /** A screen of the app, for the panels that used to be bottom sheets. */
 object PageHost {
 
-    private class Entry(val panel: Panel, val view: View, val title: String?)
+    private class Entry(
+        val panel: Panel,
+        val view: View,
+        val title: String?,
+        /** The card that opened it, for a page that was opened from one. */
+        val card: IconifyGrid.Item?,
+        /** What the page itself has over the bar. */
+        val glass: PageGlass?
+    )
+
+    /** The card whose click is running, for the page that click opens. */
+    private var opening: IconifyGrid.Item? = null
+
+    /** The page that the next one opened is to stand in for, and which way it is from that one. */
+    private var swapping: Panel? = null
+    private var swapForward = true
+
+    /** True while a page is told it has closed because another has been opened in its place. */
+    internal var swappingOut = false
+        private set
+
+    /** Set while a page is being taken to a place on it, which is not the user scrolling. */
+    private var jumping = false
 
     /**
      * Where pages are added: the frame holding the tab content, set by
@@ -80,7 +104,7 @@ object PageHost {
     /** Backs out of the open page, for the bar's own back control. */
     fun popTop(activity: Activity) {
         val top = stacks[activity]?.lastOrNull() ?: return
-        if (top.panel.cancelable) top.panel.cancel()
+        top.panel.cancel()
     }
 
     private fun topTitle(activity: Activity): String? = stacks[activity]?.lastOrNull()?.title
@@ -89,8 +113,86 @@ object PageHost {
         listeners[activity]?.invoke(topTitle(activity))
     }
 
-    fun push(activity: Activity, content: View, cancelable: Boolean): Panel =
-        show(activity, content, cancelable, replacing = null)!!
+    fun push(activity: Activity, content: View): Panel =
+        swapping?.let { show(activity, content, replacing = it) }
+            ?: show(activity, content, replacing = null)!!
+
+    /** Opens [item]'s page as its card does. */
+    fun openFrom(item: IconifyGrid.Item) {
+        opening = item
+        try {
+            item.onClick?.invoke()
+        } finally {
+            opening = null
+        }
+    }
+
+    /** Whether any page that is open came from a card, and so works that card's own controls. */
+    internal fun cardPageOpen(activity: Activity): Boolean = stacks[activity]?.any { it.card != null } == true
+
+    /** The card the open page was opened from, if it was. */
+    internal fun topCard(activity: Activity): IconifyGrid.Item? = stacks[activity]?.lastOrNull()?.card
+
+    /** What the open page itself has over the bar, if anything. */
+    internal fun topGlass(activity: Activity): PageGlass? = stacks[activity]?.lastOrNull()?.glass
+
+    /**
+     * Opens [item]'s page in place of the one that is open, which closes as it would by going back.
+     * [forward] is the way the new one comes in from.
+     */
+    internal fun swap(activity: Activity, item: IconifyGrid.Item, forward: Boolean) {
+        val top = stacks[activity]?.lastOrNull() ?: return
+        swapping = top.panel
+        swapForward = forward
+        try {
+            openFrom(item)
+        } finally {
+            swapping = null
+        }
+    }
+
+    /** Takes the open page to its colours, for a page that has some. */
+    internal fun showColours(activity: Activity) {
+        val page = stacks[activity]?.lastOrNull()?.view ?: return
+        val target = findTagged(page) ?: return
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        target.doOnLayout {
+            // Out of the layout it is told of in, since going there asks for another.
+            // The handler's own, since a view that has gone keeps what is posted to it.
+            handler.post {
+                val scroller = M3Dialog.findUnderBar(page) as? ViewGroup ?: return@post
+                val content = scroller.getChildAt(0) as? ViewGroup ?: return@post
+                if (!target.isAttachedToWindow) return@post
+                jumping = true
+                findAppBar(page)?.setExpanded(false, false)
+                val place = Rect()
+                content.offsetDescendantRectToMyCoords(target, place)
+                val at = (place.top - M3(activity).dp(M3.Space.md)).coerceAtLeast(0)
+                scroller.scrollTo(0, at)
+                // The title goes in the next layout, and that gives the list more room.
+                handler.postDelayed({
+                    scroller.scrollTo(0, at)
+                    handler.post { jumping = false }
+                }, 48)
+            }
+        }
+    }
+
+    private fun findTagged(view: View): View? {
+        if (view.getTag(com.elitedarkkaiser.redmagic.R.id.page_colours) == true) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) findTagged(view.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
+
+    private fun findAppBar(view: View): AppBarLayout? {
+        if (view is AppBarLayout) return view
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) findAppBar(view.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
 
     /**
      * Swaps [old]'s page for a fresh one built from [content], in the same place in the stack and
@@ -99,15 +201,23 @@ object PageHost {
      * Null, with nothing done, when [old] is no longer open.
      */
     fun replace(activity: Activity, old: Panel, content: View): Panel? =
-        show(activity, content, old.cancelable, replacing = old)
+        show(activity, content, replacing = old)
 
-    private fun show(activity: Activity, content: View, cancelable: Boolean, replacing: Panel?): Panel? {
+    private fun show(activity: Activity, content: View, replacing: Panel?): Panel? {
         val host = hosts[activity]
             ?: activity.findViewById(android.R.id.content)
             ?: throw IllegalStateException("No host to put a page in")
         val replaceAt = replacing?.let { old ->
             stacks[activity]?.indexOfFirst { it.panel === old }?.takeIf { it >= 0 } ?: return null
         }
+        // Each is for one page only, and not for one that this page may open in its turn.
+        val swapped = replacing != null && replacing === swapping
+        swapping = null
+        val card = opening ?: replaceAt?.let { stacks[activity]?.get(it)?.card }
+        opening = null
+        // The bar, and what this page has over it.
+        val glass = content.getTag(com.elitedarkkaiser.redmagic.R.id.page_glass) as? PageGlass
+        val clearance = BAR_TOP_DP + PageControls.roomDp(card, glass)
 
         val m3 = M3(activity)
         val page = FrameLayout(activity).apply {
@@ -122,7 +232,7 @@ object PageHost {
             )
         }
 
-        val panel = Panel(cancelable) { remove(activity, page) }
+        val panel = Panel(true) { remove(activity, page) }
 
         val column = CoordinatorLayout(activity).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -179,8 +289,8 @@ object PageHost {
         // goes -- which decides whether the page floats over both or just sits above a reserved
         // strip.
         val scrolled = (pageContent as? ViewGroup)?.takeIf { fills }?.getChildAt(0)
-        // A panel that is a few fixed controls over a list that scrolls on its own -- De-Bloat,
-        // Processes -- marks that list (M3Dialog.scrollsUnderBar). With no action row to pin, it
+        // A panel that is a few fixed controls over a list that scrolls on its own -- the app
+        // picker -- marks that list (M3Dialog.scrollsUnderBar). With no action row to pin, it
         // gets the tabs' treatment too: the page stops reserving a strip at the bottom, the list
         // runs to the bottom edge of the screen, under the back bar and the navigation bar, and
         // its own bottom padding is the travel that lets its last row rise clear of both.
@@ -201,7 +311,7 @@ object PageHost {
         // Neither is known at push() time, so both start at zero and correct once the real numbers
         // arrive -- a page opens under the bar's usual clearance for one frame at most.
         var cutoutTop = 0
-        var barTop = m3.dp(BAR_TOP_DP)
+        var barTop = m3.dp(clearance)
 
         fun recompute() {
             // page's own padding is bar clearance ONLY, in both branches -- it is what a pinned
@@ -238,7 +348,7 @@ object PageHost {
 
         ViewCompat.setOnApplyWindowInsetsListener(page) { _, insets ->
             cutoutTop = insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
-            barTop = m3.dp(BAR_TOP_DP) +
+            barTop = m3.dp(clearance) +
                 insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
             recompute()
             insets
@@ -262,10 +372,13 @@ object PageHost {
             val old = stack[replaceAt]
             val at = host.indexOfChild(old.view)
             page.visibility = old.view.visibility
-            old.panel.discard()
+            if (swapped) {
+                swappingOut = true
+                try { old.panel.leave() } finally { swappingOut = false }
+            } else old.panel.discard()
             host.removeView(old.view)
             if (at >= 0) host.addView(page, at) else host.addView(page)
-            stack[replaceAt] = Entry(panel, page, title)
+            stack[replaceAt] = Entry(panel, page, title, card, glass)
         } else {
             // What this page stands in front of: the page below it, or -- for the first -- the tabs.
             cover(host, stack.lastOrNull()?.view, hidden = true)
@@ -278,19 +391,24 @@ object PageHost {
         // so the very first frame is already right rather than corrected a dispatch later.
         ViewCompat.getRootWindowInsets(host)?.let { insets ->
             cutoutTop = insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
-            barTop = m3.dp(BAR_TOP_DP) +
+            barTop = m3.dp(clearance) +
                 insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
         }
         recompute()
         ViewCompat.requestApplyInsets(page)
         if (replaceAt != null) {
+            if (swapped) {
+                val from = SLIDE_DP * page.resources.displayMetrics.density
+                MotionPrefs.slideIn(page, if (swapForward) from else -from)
+                UiSounds.play(activity, UiSounds.Sound.TAB)
+            }
             notify(activity)
             return panel
         }
         enter(page)
         UiSounds.play(activity, UiSounds.Sound.PAGE_OPEN)
 
-        stack.add(Entry(panel, page, title))
+        stack.add(Entry(panel, page, title, card, glass))
         installBackCallback(activity)
         backCallbacks[activity]?.isEnabled = true
         notify(activity)
@@ -312,7 +430,7 @@ object PageHost {
             val delta = now - last
             if (delta == 0) return
             last = now
-            scrollListeners[activity]?.invoke(delta, now)
+            if (!jumping) scrollListeners[activity]?.invoke(delta, now)
         }
         appBar.addOnOffsetChangedListener(AppBarLayout.OnOffsetChangedListener { _, offset ->
             titleGone = -offset
@@ -402,8 +520,8 @@ object PageHost {
 
     /**
      * Re-registered on every push rather than installed once: the dispatcher runs the most
-     * recently added enabled callback, so re-adding is what keeps Back going to whichever of a
-     * page and an [Expander] was opened last.
+     * recently added enabled callback, so re-adding is what keeps Back going to the page opened
+     * last.
      */
     private fun installBackCallback(activity: Activity) {
         val owner = activity as? ComponentActivity ?: return
@@ -411,7 +529,7 @@ object PageHost {
         val callback = object : OnBackPressedCallback(false) {
             override fun handleOnBackPressed() {
                 val top = stacks[activity]?.lastOrNull() ?: return
-                if (top.panel.cancelable) top.panel.cancel()
+                top.panel.cancel()
             }
         }
         owner.onBackPressedDispatcher.addCallback(owner, callback)
@@ -441,23 +559,13 @@ object PageHost {
      * Every panel names itself at the top, through [M3Dialog.header] or [M3Dialog.title], and both
      * tag that view. Left alone it would sit a few dp under the page's own title saying the same
      * thing in a smaller size. Hidden rather than removed, so nothing that kept a reference to it
-     * -- a header with a switch in its trailing slot -- finds it gone.
+     * finds it gone.
      */
     internal fun hoistTitle(content: View): String? {
         val headline = findHeadline(content) ?: return null
         val text = headline.text?.toString()?.takeIf { it.isNotBlank() } ?: return null
-        val row = headline.parent as? View
-        when (row?.tag) {
-            // A header row of chip plus headline: all of it goes, chip included.
-            M3Dialog.HeadlineRow -> row.visibility = View.GONE
-            // A header row with a control in it stays put, and so does its headline -- lifting the
-            // title out from over a switch would leave the switch explaining itself.
-            M3Dialog.HeadlineRowKept -> return null
-            // A bare title(): nothing around it to worry about.
-            else -> headline.visibility = View.GONE
-        }
-        // Only the headline moves either way. A header's supporting line explains the screen and
-        // belongs on it.
+        // Only the headline moves. A header's supporting line explains the screen and belongs on it.
+        headline.visibility = View.GONE
         return text
     }
 

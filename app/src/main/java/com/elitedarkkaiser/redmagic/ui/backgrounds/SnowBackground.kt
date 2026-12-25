@@ -5,14 +5,11 @@
 
 package com.elitedarkkaiser.redmagic.ui.backgrounds
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
@@ -27,21 +24,15 @@ import kotlin.random.Random
 
 /**
  * Snowfall background with layered depth and parallax effect.
- * Uses frame-based time so [speedMultiplier] changes smoothly without restarting animations.
- * On patching completion all snowflakes blast upward in a blizzard burst, then settle
- * back down into normal fall.
  */
 @Composable
 fun SnowBackground(
     modifier: Modifier = Modifier,
-    enableParallax: Boolean = true,
-    speedMultiplier: Float = 1f,
-    patchingCompleted: Boolean = false
+    enableParallax: Boolean = true
 ) {
     val isDarkTheme = MaterialTheme.colorScheme.background.isDarkBackground()
     val snowColor = if (isDarkTheme) Color.White else Color(0xFF4A5F7A)
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
     val parallaxState = rememberParallaxState(
         enableParallax = enableParallax,
@@ -96,27 +87,9 @@ fun SnowBackground(
         }
     }
 
-    // Frame-based time - accumulates in ms at speed 1x, respects speedMultiplier smoothly.
+    // Frame-based time - accumulates in ms.
     // Wraps at 120 000 ms to keep values manageable (same cycle as original)
-    val animatedTime = rememberAnimatedTime(speedMultiplier)
-
-    // Blizzard burst: snowflakes suddenly fly upward and fade out on completion
-    val burstProgress = remember { Animatable(0f) }
-
-    CompletionEffect(patchingCompleted) {
-        coroutineScope.launch {
-            burstProgress.snapTo(0f)
-            burstProgress.animateTo(
-                targetValue   = 1f,
-                animationSpec = tween(durationMillis = 1400, easing = FastOutSlowInEasing)
-            )
-            // Smooth return - snowflakes settle back down and fade in gently
-            burstProgress.animateTo(
-                targetValue   = 0f,
-                animationSpec = tween(durationMillis = 600, easing = FastOutSlowInEasing)
-            )
-        }
-    }
+    val animatedTime = rememberAnimatedTime()
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val width = size.width
@@ -152,11 +125,8 @@ fun SnowBackground(
             val parallaxY = tiltY * parallaxStrength
 
             // Calculate position with smooth wrapping
-            // During burst: flakes fly upward (negative Y offset) proportional to speed
-            val bp = burstProgress.value
-            val burstLift = if (bp > 0f) bp * (height + 200f) * (1f + flake.depth * 0.5f) else 0f
             val baseX = (flake.x + sway) * width + parallaxX
-            val baseY = fallProgress * (height + 100f) - 50f + parallaxY - burstLift
+            val baseY = fallProgress * (height + 100f) - 50f + parallaxY
 
             // Wrap X position for horizontal parallax
             val centerX = when {
@@ -177,9 +147,8 @@ fun SnowBackground(
                 else -> 1f
             }
 
-            // Apply cycle fade + burst fade (flakes vanish as they fly up)
-            val burstFade = if (burstProgress.value > 0f) (1f - burstProgress.value).coerceIn(0f, 1f) else 1f
-            val finalAlpha = depthAlpha * (0.7f + flake.size * 0.3f) * edgeFade * cycleFade * burstFade
+            // Apply cycle fade
+            val finalAlpha = depthAlpha * (0.7f + flake.size * 0.3f) * edgeFade * cycleFade
 
             // Only draw if visible
             if (finalAlpha > 0.01f && baseY > -50f && baseY < height + 50f) {

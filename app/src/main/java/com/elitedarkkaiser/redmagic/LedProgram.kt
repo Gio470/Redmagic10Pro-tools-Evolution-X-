@@ -63,15 +63,17 @@ internal object LedProgram {
     }
 
     /**
-     * [program] as "register value" pairs, its colours at [percent] of what they were. Null for one
-     * that is not laid out as expected, which is then not sent at all.
+     * [program] as "register value" pairs, its colours at [percent] of what they were, or of
+     * [colour] in place of them all. Null for one that is not laid out as expected, which is then
+     * not sent at all.
      */
-    fun pairs(program: IntArray, percent: Int): List<String>? {
+    fun pairs(program: IntArray, percent: Int, colour: IntArray? = null): List<String>? {
         val reds = RED_AT[program.size] ?: return null
         val bytes = program.copyOf()
-        for (red in reds) for (at in listOf(red, red + 4, red + 8)) {
+        for (red in reds) for (part in 0..2) {
+            val at = red + part * 4
             if (bytes[at - 1] != DATA_REGISTER) return null
-            bytes[at] = (bytes[at] * percent + 50) / 100
+            bytes[at] = ((colour?.get(part) ?: bytes[at]) * percent + 50) / 100
         }
         val sent = bytes.toList().chunked(2) { (register, value) -> "%x %x".format(register, value) }
         // The two writes the driver itself ends every program with.

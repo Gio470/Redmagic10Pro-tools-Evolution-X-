@@ -9,7 +9,6 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.elitedarkkaiser.redmagic.DisplayDensity
-import com.elitedarkkaiser.redmagic.ui.M3Dialog
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.roundToInt
 
@@ -29,11 +28,10 @@ object DisplayDensityUi {
     fun card(activity: Activity): SwitchSection {
         val m3 = M3(activity)
 
-        // The master switch stands for "use a density of my own": off puts the panel's own back
-        // and folds the controls away. It is synced from the device only on the first read -- after
-        // that it is the user's stated intent, so turning it on and not yet applying a value must
-        // not be undone by the next refresh finding no override in place.
-        lateinit var card: SwitchSection
+        // The master switch stands for "use a density of my own": off puts the panel's own back.
+        // It is synced from the device only on the first read -- after that it is the user's stated
+        // intent, so turning it on and not yet applying a value must not be undone by the next
+        // refresh finding no override in place.
         var syncedFromDevice = false
         var settingSwitch = false
         // The last reading, so switching off can tell "put the panel's own density back" apart from
@@ -44,7 +42,6 @@ object DisplayDensityUi {
             setOnCheckedChangeListener { _, checked ->
                 if (settingSwitch) return@setOnCheckedChangeListener
                 com.elitedarkkaiser.redmagic.FreshInstallDefaults.keepUserChoice(activity, "density")
-                card.setExpanded(checked)
                 // Only when there is actually an override in force. Resetting and recreating
                 // regardless meant switching off with the panel already at its own density threw
                 // the whole activity away to change nothing.
@@ -59,14 +56,11 @@ object DisplayDensityUi {
             }
         }
 
-        card = m3.sectionWithSwitch(
+        val card = m3.sectionWithSwitch(
             "Display density", masterSwitch,
             glyph = Icons.DENSITY,
             supporting = "Make everything on screen bigger or smaller"
         )
-        // Starts closed: whether a density override is in force isn't known until the read below
-        // lands, and opening only to fold shut again reads worse than the other way round.
-        card.setExpanded(false, animate = false)
 
         val physicalValue = TextView(activity)
         val currentValue = TextView(activity)
@@ -143,7 +137,7 @@ object DisplayDensityUi {
 
         })
 
-        fun refresh(onDone: (() -> Unit)? = null) {
+        fun refresh() {
             Thread {
                 val read = DisplayDensity.read()
                 activity.runOnUiThread {
@@ -155,13 +149,11 @@ object DisplayDensityUi {
                             settingSwitch = true
                             masterSwitch.isChecked = read.isOverridden
                             settingSwitch = false
-                            card.setExpanded(read.isOverridden, animate = false)
                         }
                     } else {
                         physicalValue.text = "unavailable"
                         currentValue.text = "needs root"
                     }
-                    onDone?.invoke()
                 }
             }.start()
         }

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What belongs to one phone and one installation. Brought back by Android's own backup it would
+     have a new installation skip its first checks, or act on another phone's values. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="root_access_cache.xml" />
+        <exclude domain="sharedpref" path="runtime_state.xml" />
+        <exclude domain="sharedpref" path="fresh_install_defaults.xml" />
+        <exclude domain="sharedpref" path="control_center_import.xml" />
+        <exclude domain="sharedpref" path="first_run.xml" />
+        <exclude domain="sharedpref" path="perf_tweaks.xml" />
+        <exclude domain="file" path="crash.log" />
+        <exclude domain="file" path="nubia-parts" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="root_access_cache.xml" />
+        <exclude domain="sharedpref" path="runtime_state.xml" />
+        <exclude domain="sharedpref" path="fresh_install_defaults.xml" />
+        <exclude domain="sharedpref" path="control_center_import.xml" />
+        <exclude domain="sharedpref" path="first_run.xml" />
+        <exclude domain="sharedpref" path="perf_tweaks.xml" />
+        <exclude domain="file" path="crash.log" />
+        <exclude domain="file" path="nubia-parts" />
+    </device-transfer>
+</data-extraction-rules>

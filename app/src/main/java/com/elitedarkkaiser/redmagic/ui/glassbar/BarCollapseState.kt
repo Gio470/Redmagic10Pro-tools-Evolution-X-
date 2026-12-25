@@ -8,9 +8,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /**
- * How far the tab bar has folded down to the single bubble it leaves: 0 is fully out, 1 fully
- * folded. Both styles of bar fold, the floating one to a bubble beside the Settings button and the
- * docked one to a bubble where that button would be.
+ * How far the bar has gone from the screen: 0 is out, 1 is gone. What that looks like is the bar's
+ * own affair: the row of tabs drops away and leaves nothing ([BarCascade]), and a page's back bar
+ * folds down to a bubble.
  *
  * The scroll does not move the bar. It moves the place the bar is heading for ([target]), and the
  * bar follows that on a spring ([progress]). Dragged slowly, the two stay together and the bar
@@ -19,8 +19,8 @@ import kotlinx.coroutines.launch
  * at the other end. Every new target picks the spring up at the speed it was already moving, so a
  * change of direction part way through bends the motion instead of restarting it.
  *
- * Read in layout and graphics-layer blocks only, so moving it re-measures the one surface that
- * changes size and redraws the rest, with no recomposition.
+ * Read in layout and graphics-layer blocks only, so moving it places and redraws the bar with no
+ * recomposition.
  */
 @Stable
 class BarCollapseState {
@@ -28,12 +28,12 @@ class BarCollapseState {
     private val animation = Animatable(0f, RestThreshold)
 
     /**
-     * Where the bar is now. Runs a little under 0 at the end of an unfold: the spring's overshoot
-     * is the bar's bounce, and the bar is drawn that much longer for it.
+     * Where the bar is now. Runs a little under 0 at the end of its way back: the spring's
+     * overshoot, which is a back bar's bounce.
      */
     val progress: Float get() = animation.value
 
-    /** Where the bar is heading: 0 out, 1 folded, between the two while the scroll is deciding. */
+    /** Where the bar is heading: 0 out, 1 gone, between the two while the scroll is deciding. */
     var target = 0f
         private set
 
@@ -50,12 +50,22 @@ class BarCollapseState {
             follow()
         }
 
+    /** The bar is a page's back bar, which folds, and quicker than the tabs drop one by one. */
+    internal var folding: () -> Boolean = { false }
+
+    /** The bar is to stay out whatever the scroll does. */
+    internal var held = false
+        set(value) {
+            field = value
+            if (value) settle(collapsed = false)
+        }
+
     private var following: Job? = null
     private var followed = 0f
 
     /** The content moved by [deltaDp], positive for scrolling down. */
     fun scrollBy(deltaDp: Float) {
-        if (deltaDp == 0f) return
+        if (deltaDp == 0f || held) return
         travel = (travel + deltaDp).coerceIn(0f, TravelDp)
         target = ((travel - SlopDp) / FoldDp).coerceIn(0f, 1f)
         follow()
@@ -63,6 +73,7 @@ class BarCollapseState {
 
     /** Sends the bar all the way to one end, from wherever it is. */
     fun settle(collapsed: Boolean) {
+        if (collapsed && held) return
         travel = if (collapsed) TravelDp else 0f
         target = if (collapsed) 1f else 0f
         follow()
@@ -83,16 +94,20 @@ class BarCollapseState {
         if (running && followed == to) return
         if (!running && animation.value == to) return
         followed = to
-        // Folding lands dead on: a bubble that wobbles in size reads as a glitch. Unfolding runs a
-        // little past, so the bar arrives with some weight and settles back.
-        val spec = if (to > animation.value) FoldSpring else UnfoldSpring
+        // Leaving lands dead on: a bubble that wobbles in size reads as a glitch. Coming back runs
+        // a little past, so the bar arrives with some weight and settles.
+        val leaving = to > animation.value
+        val spec = when {
+            folding() -> if (leaving) FoldSpring else UnfoldSpring
+            else -> if (leaving) DropSpring else ReturnSpring
+        }
         // Not cancelled first. The new run takes the old one's speed as it starts and only then
         // replaces it; cancelling here would hand it a bar at rest.
         following = scope.launch { animation.animateTo(to, spec) }
     }
 
     private companion object {
-        /** Scroll that folds the bar from one end to the other. */
+        /** Scroll that takes the bar from one end to the other. */
         const val FoldDp = 72f
 
         /** Scroll ignored at each end before the bar starts to leave it. */
@@ -105,5 +120,8 @@ class BarCollapseState {
 
         val FoldSpring = spring(dampingRatio = 1f, stiffness = 420f, visibilityThreshold = RestThreshold)
         val UnfoldSpring = spring(dampingRatio = 0.72f, stiffness = 380f, visibilityThreshold = RestThreshold)
+
+        val DropSpring = spring(dampingRatio = 1f, stiffness = 170f, visibilityThreshold = RestThreshold)
+        val ReturnSpring = spring(dampingRatio = 0.86f, stiffness = 170f, visibilityThreshold = RestThreshold)
     }
 }

@@ -10,24 +10,13 @@ class FanLedRestoreWorker(
 ) : Worker(appContext, workerParams) {
 
     override fun doWork(): Result {
-        val prefs = applicationContext.getSharedPreferences(
-            "redmagic_hw_controls_prefs",
-            Context.MODE_PRIVATE
-        )
-
-        val enabled = prefs.getBoolean("fan_led_enabled", false)
-        val effect = prefs.getString("fan_led_effect", "steady") ?: "steady"
-        val color = prefs.getInt("fan_led_color", 5)
+        // The LED service puts it back as the screen comes on.
+        if (!HardwareScreenPolicy.isScreenInteractive(applicationContext)) return Result.success()
+        // A game or a call has the lights.
+        if (!LedOwnership.canNormalApply(applicationContext)) return Result.success()
 
         return try {
-            val ok = when {
-                !enabled -> HardwareController.setFanLedEnabled(false)
-                // Not a colour to write. The LED service runs the rotation, and whoever asked for
-                // this restore has started it.
-                color == FanLedCycle.CYCLE_COLOR -> true
-                else -> HardwareController.setFanLedEffect(effect, color)
-            }
-
+            val ok = NormalLights.write(applicationContext, NormalLights.Light.FAN)
             if (ok) Result.success() else Result.retry()
         } catch (_: Throwable) {
             Result.retry()

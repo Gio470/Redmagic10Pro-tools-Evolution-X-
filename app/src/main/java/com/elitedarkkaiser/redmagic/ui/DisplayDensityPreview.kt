@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 internal class DisplayDensityPreview(context: Context) : ViewGroup(context) {
     private val sourceDpi = context.resources.displayMetrics.densityDpi.coerceAtLeast(1)
     private val viewportHeight = M3(context).dp(320)
-    private val sample = DensitySampleView(context, fillViewport = true).apply {
+    private val sample = DensitySampleView(context).apply {
         renderCurrentTheme()
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }

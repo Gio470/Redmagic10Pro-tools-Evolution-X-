@@ -14,6 +14,7 @@ import com.elitedarkkaiser.redmagic.ui.Choice
 import com.elitedarkkaiser.redmagic.ui.ChoiceGroup
 import com.elitedarkkaiser.redmagic.ui.Icons
 import com.elitedarkkaiser.redmagic.ui.LedBrightnessUi
+import com.elitedarkkaiser.redmagic.ui.LedCustomColorUi
 import com.elitedarkkaiser.redmagic.ui.LightingTabUi
 import com.elitedarkkaiser.redmagic.state.LedState
 import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneHero
@@ -35,15 +36,9 @@ internal object FanLedDialogUi {
         setColor: (Int) -> Unit,
         applyPreviewIfEnabled: () -> Unit,
         saveState: () -> Unit,
-        startFanLedService: () -> Unit,
-        stopFanLedService: () -> Unit,
-        anyLedEnabled: () -> Boolean,
+        onClosed: () -> Unit,
         setDialogRefresh: (((() -> Unit)?) -> Unit),
-        deps: Deps,
-        cycleSupported: Boolean = true,
-        title: String = "Fan LED",
-        subtitle: String = "Choose an animation, colour or rotation. Changes apply automatically.",
-        onDismiss: () -> Unit = {}
+        deps: Deps
     ) {
         val m3 = M3(activity)
         val selectionLabel = TextView(activity).apply {
@@ -90,7 +85,7 @@ internal object FanLedDialogUi {
 
         // While the rotation is what's selected, the swatches say which colours are in it rather
         // than picking one — the same list the module calls a zone's active colours.
-        fun cycling() = cycleSupported && currentColor() == FanLedCycle.CYCLE_COLOR
+        fun cycling() = currentColor() == FanLedCycle.CYCLE_COLOR
 
         var cycleColors = FanLedCycle.colors(activity)
 
@@ -179,6 +174,8 @@ internal object FanLedDialogUi {
             addPattern(colorRow4, colorId, quarters)
         }
 
+        val customColor = LedCustomColorUi(activity, currentColor, ::onColorTapped)
+
         val cycleSwatch = CycleSwatch(activity)
 
         // The colour to come back to when the rotation is switched off, so turning it on and off
@@ -187,7 +184,7 @@ internal object FanLedDialogUi {
 
         val cycleSwitch = MaterialSwitch(activity).apply {
             m3.tintSwitch(this, Icons.CYCLE)
-            isChecked = cycleSupported && currentColor() == FanLedCycle.CYCLE_COLOR
+            isChecked = currentColor() == FanLedCycle.CYCLE_COLOR
             setOnCheckedChangeListener { _, checked ->
                 if (checked) {
                     lastSolidColor = currentColor().takeIf { it != FanLedCycle.CYCLE_COLOR }
@@ -212,8 +209,7 @@ internal object FanLedDialogUi {
             m3.styleText(this, M3.Type.labelLarge, m3.onSurfaceVariant)
         }
 
-        lateinit var speedSlider: ComposeSlider
-        speedSlider = ComposeSlider(
+        val speedSlider = ComposeSlider(
             context = activity,
             initialValue = FanLedCycle.speedMs(activity).toFloat(),
             initialValueRange = FanLedCycle.MIN_SPEED_MS.toFloat()..FanLedCycle.MAX_SPEED_MS.toFloat(),
@@ -277,7 +273,8 @@ internal object FanLedDialogUi {
         }
 
         val panel = M3Dialog.panel(activity).apply {
-            addView(M3Dialog.header(activity, title, subtitle, Icons.FAN))
+            addView(M3Dialog.header(activity, "Fan LED",
+                "Choose an animation, colour or rotation. Changes apply automatically."))
             // Kept in sight over the page, which is longer than the screen.
             preview?.let { M3Dialog.pin(this, it.view) }
             addView(selectionLabel)
@@ -286,20 +283,20 @@ internal object FanLedDialogUi {
             })
             addView(LedBrightnessUi.block(activity, LedBrightness.Zone.FAN))
             addView(m3.insetGroup("Colour palette").apply {
+                setTag(R.id.page_colours, true)
                 addView(colorRow)
                 addView(colorRow2)
                 addView(colorRow3)
                 addView(colorRow4)
-                if (cycleSupported) {
-                    addView(cycleRow)
-                    addView(cycleControls)
-                }
+                addView(customColor.view)
+                addView(cycleRow)
+                addView(cycleControls)
             })
         }
 
         // By the page being on screen, not by its closing: a page that goes with its Activity is
         // never told it closed.
-        if (cycleSupported) panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        panel.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) { FanLedCycle.picking = true }
             override fun onViewDetachedFromWindow(v: View) {
                 FanLedCycle.picking = false
@@ -308,12 +305,6 @@ internal object FanLedDialogUi {
                 if (cycling() && ChargingLedState.isActive(activity)) ChargingLedState.applyChargingProfile(activity)
             }
         })
-
-        lateinit var dialog: com.elitedarkkaiser.redmagic.ui.Panel
-
-        fun repaint() {
-            effectsGroup.value = currentEffect()
-        }
 
         fun updateColorDots() {
             // A "preset:" effect is only ever left over from what was saved before these became
@@ -347,8 +338,11 @@ internal object FanLedDialogUi {
         fun refreshUi() {
             selectionLabel.text = LightingTabUi.summary(LedState(true, currentEffect(), currentColor()), fan = true)
             preview?.fanLed(LedState(true, currentEffect(), currentColor()), cycleColors, FanLedCycle.speedMs(activity))
-            repaint()
+            effectsGroup.value = currentEffect()
             updateColorDots()
+            customColor.refresh()
+            // A rotation is made of the colours above alone.
+            customColor.view.visibility = if (cycling()) View.GONE else View.VISIBLE
             cycleSwatch.setSwatch(cycleColors.mapNotNull { paletteHex[it] }, cycling())
             if (cycleSwitch.isChecked != cycling()) cycleSwitch.isChecked = cycling()
             presetSwatches.forEach { (quarters, rotation, swatch) ->
@@ -363,11 +357,13 @@ internal object FanLedDialogUi {
         setDialogRefresh(dialogRefresh)
         refreshUi()
 
-        dialog = M3Dialog.show(activity, M3Dialog.scroll(activity, panel))
+        val dialog = M3Dialog.show(activity, M3Dialog.scroll(activity, panel))
         dialog.setOnDismissListener {
+            // Before the lights are given back: the page is still sliding out, and the rotation
+            // would write over a call's or a game's for as long as it did.
+            FanLedCycle.picking = false
             setDialogRefresh(null)
-            if (anyLedEnabled()) startFanLedService() else stopFanLedService()
-            onDismiss()
+            onClosed()
         }
     }
 }

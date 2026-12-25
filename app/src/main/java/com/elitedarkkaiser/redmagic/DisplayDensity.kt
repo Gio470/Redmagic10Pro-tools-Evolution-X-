@@ -18,6 +18,22 @@ object DisplayDensity {
     private const val KEEP_FLAG = "/data/local/tmp/rmcc_dpi_keep"
     private const val WATCHDOG = "/data/local/tmp/rmcc_dpi_watchdog.sh"
 
+    private const val OVERRIDE = "\$(wm density 2>/dev/null | sed -n 's/^Override density: //p')"
+
+    /** Keeps what the app has just set, as the phone reads it back. */
+    private const val RECORD = "echo \"$OVERRIDE\" > ${UninstallCleanup.DENSITY_NOW}"
+
+    /**
+     * For before a change: writes down the density to go back to, unless what is set is the app's
+     * own doing and that has been written down already. The watchdog's file without a record is
+     * from a version that kept none, and what was set before it is not known.
+     */
+    private val REMEMBER = "cur=$OVERRIDE\nwas=\n" +
+        "if [ -f $WATCHDOG ] && [ ! -f ${UninstallCleanup.DENSITY_NOW} ]; then was=reset\n" +
+        "elif [ ! -f ${UninstallCleanup.Note.DENSITY.path} ] || " +
+        "[ \"\$cur\" != \"\$(cat ${UninstallCleanup.DENSITY_NOW} 2>/dev/null)\" ]; then was=\${cur:-reset}; fi\n" +
+        "if [ -n \"\$was\" ]; then\n${UninstallCleanup.writeDensity(OVERRIDE)}\nfi"
+
     /** [current] is what the display is using now; [physical] is the panel's own density. */
     data class State(val physical: Int, val current: Int) {
         val isOverridden: Boolean get() = current != physical
@@ -44,7 +60,7 @@ object DisplayDensity {
         val script = """
             #!/system/bin/sh
             sleep $revertAfterSeconds
-            [ -f $KEEP_FLAG ] || $revert
+            [ -f $KEEP_FLAG ] || { $revert; $RECORD; }
             rm -f $KEEP_FLAG
         """.trimIndent()
 
@@ -52,9 +68,9 @@ object DisplayDensity {
         return runCatching {
             staged.writeText(script)
             RootShell.exec(
-                "rm -f $KEEP_FLAG; " +
+                "$REMEMBER\nrm -f $KEEP_FLAG; " +
                     "cp '${staged.absolutePath}' $WATCHDOG; chmod 755 $WATCHDOG; " +
-                    "wm density $dpi; " +
+                    "wm density $dpi; $RECORD; " +
                     "nohup sh $WATCHDOG >/dev/null 2>&1 &"
             )
         }.getOrDefault(false)
@@ -65,10 +81,12 @@ object DisplayDensity {
 
     /** Reverts now, and disarms the watchdog so it does not apply the same thing again later. */
     fun revert(previous: State): Boolean =
-        RootShell.exec("touch $KEEP_FLAG; ${revertCommand(previous)}")
+        RootShell.exec("touch $KEEP_FLAG; ${revertCommand(previous)} && { $RECORD; }")
 
     /** Clears any override outright, back to the panel's own density. */
-    fun reset(): Boolean = RootShell.exec("touch $KEEP_FLAG; wm density reset")
+    fun reset(): Boolean = RootShell.exec(
+        "touch $KEEP_FLAG\n$REMEMBER\nwm density reset && { $RECORD; rm -f $WATCHDOG; }"
+    )
 
     private fun revertCommand(previous: State): String =
         if (previous.isOverridden) "wm density ${previous.current}" else "wm density reset"

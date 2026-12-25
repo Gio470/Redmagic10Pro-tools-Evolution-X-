@@ -28,6 +28,7 @@ class PartsService : android.app.Service() {
     private var aodReadAt = 0L
     private var nextAlarm = 0L
     @Volatile private var alive = true
+    private var fanReappliedAt = -10_000L
     private val preferences = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         if (::worker.isInitialized && alive) worker.post { evaluate() }
     }
@@ -49,16 +50,21 @@ class PartsService : android.app.Service() {
     }
     override fun onCreate() {
         super.onCreate()
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Device controls", NotificationManager.IMPORTANCE_LOW))
-        startForeground(246, notification())
+        if (!AppNotice.hold(this)) { alive = false; return }
         thread = HandlerThread("device-controls").apply { start() }
         worker = Handler(thread.looper)
         root = PartsClient(this, worker) { result ->
             result.optJSONArray("games")?.let { list -> nativeGames = (0 until list.length()).map { list.getString(it) }.toSet() }
             if (result.has("aod")) { cachedAod = result.getInt("aod"); aodReadAt = SystemClock.elapsedRealtime() }
-            if (CoolingOverrides.floor > 0 && result.has("fanLevel") && result.getInt("fanLevel") < CoolingOverrides.floor)
-                if (CoolingOverrides.reapply()) root.invalidate()
+            if (CoolingOverrides.floor > 0 && result.has("fanLevel") && result.getInt("fanLevel") < CoolingOverrides.floor) {
+                // Not on every answer: each write asks for another, and with a fan that will not
+                // hold the level that would go round without a pause.
+                val now = SystemClock.elapsedRealtime()
+                if (now - fanReappliedAt >= 10_000L) {
+                    fanReappliedAt = now
+                    if (CoolingOverrides.reapply()) root.invalidate()
+                }
+            }
             PartsRuntime.actualProfile = PerformanceProfile.parse(result.optString("profile"))
             PartsRuntime.separated = result.optBoolean("separated")
             PartsRuntime.chargeDetail = result.optString("chargeDetail", PartsRuntime.chargeDetail)
@@ -66,6 +72,7 @@ class PartsService : android.app.Service() {
             PartsRuntime.helperDetail = "applied ${result.optString("requested", "?")} · state in ${result.optString("state", "?")}" +
                 " · startup recovery: ${result.optString("recovery", "?")}"
             PartsRuntime.skinC = result.optDouble("skin", Double.NaN).takeIf { it.isFinite() }
+            if (alive) AppNotice.skinTemperature(this, PartsRuntime.skinC?.toFloat())
             PartsRuntime.ambient = result.optString("ambient", "Off")
             PartsRuntime.status = result.optString("error").ifEmpty { "Running" }
             if (result.optString("error").isEmpty() && PartsPrefs.bool(this, "cleanup_pending"))
@@ -87,6 +94,7 @@ class PartsService : android.app.Service() {
         worker.post { CoolingOverrides.recover(this); worker.post(tick) }
     }
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!alive) return START_NOT_STICKY
         worker.post { evaluate() }
         return START_STICKY
     }
@@ -120,7 +128,7 @@ class PartsService : android.app.Service() {
             foreground.current()?.let { it in games } == true, screen)
         val bound = MagicKeyRuntime.mode(this) == MagicKeyMode.PERFORMANCE
         val profile = guards.profile(PartsPrefs.profile(this), bound, PartsRuntime.magicOn)
-        val pause = CallLightingState.isActive(this) && CallLightingState.shouldPauseFanDuringCalls(this)
+        val pause = CallLightingState.fanPaused(this)
         val floor = PartsPolicy.fanFloor(screen, game, PartsPrefs.bool(this, PartsPrefs.GAMES), guards.fast,
             PartsPrefs.bool(this, PartsPrefs.FAST), profile, PartsPrefs.fanLevel(this), pause)
         CoolingOverrides.setFloor(this, floor)
@@ -140,7 +148,7 @@ class PartsService : android.app.Service() {
         PartsRuntime.charge = if (PartsRuntime.separated) "Running from charger · battery idle"
             else if (separate) "Enabling charge separation" else if (plugged && !guards.low && PartsPrefs.separation(this) != SeparationMode.OFF) "Charging normally · waiting for conditions" else "Charging normally"
         if (current != null) PartsRuntime.charge += " · ${current / 1000} mA"
-        if (!PartsPrefs.wanted(this)) stopSelf()
+        if (!PartsPrefs.wanted(this)) AppNotice.end(this)
     }
     private fun readAod(): Int {
         val direct = runCatching { Settings.Secure.getInt(contentResolver, "doze_always_on", -1) }.getOrDefault(-1)
@@ -166,7 +174,11 @@ class PartsService : android.app.Service() {
         PartsRuntime.scheduleDetail = if (!enabled) "Off" else
             "${if (inside) "inside" else "outside"} the window ${start / 60}:%02d-${end / 60}:%02d, AOD ${if (aod) "on" else "off"}".format(start % 60, end % 60)
         if (action != null) {
-            val out = MagicKeyRuntime.root("settings --user current put secure doze_always_on $action")
+            // Written down as it goes off, so that uninstalling the app meanwhile turns it back on.
+            val note = UninstallCleanup.Note.ALWAYS_ON
+            val out = MagicKeyRuntime.root("settings --user current put secure doze_always_on $action || exit 1\n" +
+                (if (action == 0) UninstallCleanup.write(note, UninstallCleanup.ALWAYS_ON_UNDO) else UninstallCleanup.forget(note)) +
+                "\nexit 0")
             if (MagicKeyCommands.succeeded(out)) prefs.edit().putBoolean(PartsPrefs.SUSPENDED, action == 0).apply()
             else {
                 PartsRuntime.status = "Could not change the AOD schedule"
@@ -189,14 +201,12 @@ class PartsService : android.app.Service() {
         if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
         else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending)
     }
-    private fun notification(): Notification {
-        val open = PendingIntent.getActivity(this, 246, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_menu_manage)
-            .setContentTitle("Device controls").setContentText("Performance, ambient display and cooling automation")
-            .setOngoing(true).setContentIntent(open).build()
-    }
     override fun onDestroy() {
+        // Refused by Android, before any of what follows was set up.
+        if (!::worker.isInitialized) { super.onDestroy(); return }
         alive = false
+        AppNotice.skinTemperature(this, null)
+        AppNotice.released(this)
         runCatching { unregisterReceiver(receiver) }
         runCatching { contentResolver.unregisterContentObserver(observer) }
         PartsPrefs.prefs(this).unregisterOnSharedPreferenceChangeListener(preferences)
@@ -212,7 +222,6 @@ class PartsService : android.app.Service() {
         }
         super.onDestroy()
     }
-    companion object { private const val CHANNEL = "device_parts" }
 }
 
 class PartsAlarmReceiver : BroadcastReceiver() {

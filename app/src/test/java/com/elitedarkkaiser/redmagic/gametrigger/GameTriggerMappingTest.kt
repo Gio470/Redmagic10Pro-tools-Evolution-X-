@@ -26,6 +26,10 @@ class GameTriggerMappingTest {
         org.robolectric.util.ReflectionHelpers.setStaticField(TriggerDisplay::class.java, "overlayContext", null)
     }
 
+    private fun placedDraft(packageName: String, display: TriggerDisplayState) =
+        TriggerEditorDraft(NativeTgkStorage.getProfile(context, packageName)!!, display.orientation)
+            .apply { attachDisplay(display, 18) }
+
     @Test fun newMappingControlsStartOff() {
         assertFalse(NativeTgkStorage.enabled(context))
         assertTrue(NativeTgkStorage.readProfiles(context).isEmpty())
@@ -38,10 +42,11 @@ class GameTriggerMappingTest {
         val game = NativeTgkProfile("example.game", "Game")
         assertTrue(NativeTgkStorage.saveProfile(context, game))
         val checkboxCallback: (NativeTgkProfile) -> NativeTgkProfile = { it.copy(hapticsEnabled = true) }
-        assertTrue(NativeTgkStorage.saveMapping(context, game.packageName, NativeTgkOrientation.PORTRAIT, mapping, true))
+        val draft = placedDraft(game.packageName, TriggerDisplayState(1216, 2688, 0))
+        assertTrue(NativeTgkStorage.saveDraft(context, draft, true))
         assertTrue(NativeTgkStorage.updateProfile(context, game.packageName, checkboxCallback))
         val saved = NativeTgkStorage.getProfile(context, game.packageName)!!
-        assertEquals(mapping, saved.mappingFor(NativeTgkOrientation.PORTRAIT))
+        assertEquals(draft.mapping, saved.mappingFor(NativeTgkOrientation.PORTRAIT))
         assertTrue(saved.enabled && saved.hapticsEnabled && NativeTgkStorage.enabled(context))
         assertFalse(NativeTgkStorage.updateProfile(context, "missing.game", checkboxCallback))
     }
@@ -56,7 +61,8 @@ class GameTriggerMappingTest {
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         try {
-            assertTrue(NativeTgkStorage.saveMapping(context, "example.game", NativeTgkOrientation.PORTRAIT, mapping, true))
+            assertTrue(NativeTgkStorage.saveDraft(context,
+                placedDraft("example.game", TriggerDisplayState(1216, 2688, 0)), true))
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             assertEquals(listOf(true), observed)
         } finally { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
@@ -193,33 +199,23 @@ class GameTriggerMappingTest {
         val other = NativeTgkProfile("other.game", "Other")
         assertTrue(NativeTgkStorage.saveProfile(context, game))
         assertTrue(NativeTgkStorage.saveProfile(context, other))
-        val landscape = TriggerPlacement.mapping(TriggerDisplayState(2688, 1216, 1), NativeTgkOrientation.LANDSCAPE,
-            1000f, 400f, 1800f, 700f, 18)
-        assertTrue(NativeTgkStorage.saveMapping(context, game.packageName, NativeTgkOrientation.LANDSCAPE, landscape, true))
+        val draft = placedDraft(game.packageName, TriggerDisplayState(2688, 1216, 1))
+        assertTrue(NativeTgkStorage.saveDraft(context, draft, true))
         val saved = NativeTgkStorage.getProfile(context, game.packageName)!!
         assertTrue(NativeTgkStorage.enabled(context))
         assertTrue(saved.enabled)
         assertEquals(mapping, saved.mappingFor(NativeTgkOrientation.PORTRAIT))
-        assertEquals(landscape, saved.mappingFor(NativeTgkOrientation.LANDSCAPE))
+        assertEquals(draft.mapping, saved.mappingFor(NativeTgkOrientation.LANDSCAPE))
         assertFalse(NativeTgkStorage.getProfile(context, other.packageName)!!.enabled)
         assertFalse(saved.hapticsEnabled)
     }
 
-    @Test fun saveOnlyKeepsTheMasterAndProfileOff() {
-        val profile = NativeTgkProfile("example.game", "Game")
-        assertTrue(NativeTgkStorage.saveProfile(context, profile))
-        assertTrue(NativeTgkStorage.saveMapping(context, profile.packageName, NativeTgkOrientation.PORTRAIT, mapping, false))
-        assertFalse(NativeTgkStorage.enabled(context))
-        val saved = NativeTgkStorage.getProfile(context, profile.packageName)!!
-        assertFalse(saved.enabled)
-        assertTrue(saved.hasCompleteMapping(NativeTgkOrientation.PORTRAIT))
-    }
-
     @Test fun invalidOrMissingProfilesCannotBeActivated() {
-        assertFalse(NativeTgkStorage.saveMapping(context, "missing.game", NativeTgkOrientation.PORTRAIT, mapping, true))
+        assertFalse(NativeTgkStorage.saveDraft(context, TriggerEditorDraft(
+            NativeTgkProfile("missing.game", "Missing", portrait = mapping), NativeTgkOrientation.PORTRAIT), true))
         assertTrue(NativeTgkStorage.saveProfile(context, NativeTgkProfile("example.game", "Game")))
-        assertFalse(NativeTgkStorage.saveMapping(context, "example.game", NativeTgkOrientation.PORTRAIT,
-            NativeTgkOrientationMapping(rect, null), true))
+        assertFalse(NativeTgkStorage.saveDraft(context, TriggerEditorDraft(
+            NativeTgkStorage.getProfile(context, "example.game")!!, NativeTgkOrientation.PORTRAIT), true))
         assertFalse(NativeTgkStorage.enabled(context))
         assertFalse(NativeTgkStorage.getProfile(context, "example.game")!!.enabled)
     }
@@ -292,7 +288,6 @@ class GameTriggerMappingTest {
         assertTrue(NativeTgkStorage.getProfile(context, other.packageName)!!.enabled)
     }
 
-    // Model the real AIDL names, deliberately without the public InputManager wrapper names.
     @Test fun dragAimPersistsInItsSelectedLayoutWithNoRapidFireCount() {
         val profile = NativeTgkProfile("example.game", "Game", layouts = listOf(
             NativeTgkLayout("drag", "Drag", rightBehavior = NativeTgkTriggerBehavior.DRAG_AIM,

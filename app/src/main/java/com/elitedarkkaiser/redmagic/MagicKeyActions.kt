@@ -17,13 +17,11 @@ object MagicKeyActions {
         activity: android.app.Activity,
         label: String,
         statusLabel: android.widget.TextView,
-        sliderButton: android.widget.Button? = null,
         refreshStatus: () -> Unit
     ) {
         val ok = MagicKeyRuntime.configure(activity, MagicKeyMode.fromLabel(label))
         if (ok) {
             saveMagicKeyAppPackageStorage(activity, null)
-            sliderButton?.text = "MAGIC KEY APP: Choose App"
             statusLabel.text = "Current: $label"
             refreshStatus()
             com.elitedarkkaiser.redmagic.ui.UiToast.success(activity, "Magic Key set to $label")
@@ -37,14 +35,11 @@ object MagicKeyActions {
         pkg: String,
         label: String,
         statusLabel: android.widget.TextView,
-        sliderButton: android.widget.Button,
         refreshStatus: () -> Unit
     ) {
         saveMagicKeyAppPackageStorage(activity, pkg)
         val ok = MagicKeyRuntime.configure(activity, MagicKeyMode.APP)
         if (ok) {
-            saveMagicKeyAppPackageStorage(activity, pkg)
-            sliderButton.text = "MAGIC KEY APP: $label"
             statusLabel.text = "Current: Launch App"
             refreshStatus()
             com.elitedarkkaiser.redmagic.ui.UiToast.success(activity, "Magic Key set to launch $label")
@@ -56,12 +51,10 @@ object MagicKeyActions {
     fun disableMode(
         activity: android.app.Activity,
         statusLabel: android.widget.TextView,
-        sliderButton: android.widget.Button? = null,
         refreshStatus: () -> Unit
     ) {
         val ok = MagicKeyRuntime.configure(activity, MagicKeyMode.DISABLED)
         if (ok) {
-            sliderButton?.text = "MAGIC KEY APP: Choose App"
             statusLabel.text = "Current: Disabled"
             refreshStatus()
             com.elitedarkkaiser.redmagic.ui.UiToast.info(activity, "Magic Key disabled")

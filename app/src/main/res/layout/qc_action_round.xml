@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same as qc_action with only an icon to it, drawn whole. -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/qc_action"
+    android:layout_width="36dp"
+    android:layout_height="36dp"
+    android:layout_marginStart="2dp"
+    android:layout_marginEnd="2dp"
+    android:foreground="@drawable/qc_chip_press" />

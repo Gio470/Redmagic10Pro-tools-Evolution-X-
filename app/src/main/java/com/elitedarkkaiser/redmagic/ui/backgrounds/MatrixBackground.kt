@@ -10,16 +10,12 @@ import android.graphics.PorterDuffColorFilter
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -29,7 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
-import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.random.Random
 
@@ -43,10 +38,9 @@ private val RANDOM_GLYPHS = listOf(
 
 // Now and then a stream spells something out instead of falling as code
 private val PHRASES = listOf(
-    "USE MORPHE",
-    "NO ADS",
+    "REDMAGIC",
     "WAKE UP",
-    "PATCHED"
+    "GAME ON"
 )
 
 private const val PHRASE_CHANCE = 0.12f
@@ -94,20 +88,15 @@ private const val CYCLE_MS = 120000f
 private const val CYCLE_FADE_MS = 1500f
 
 /**
- * Falling columns of bytecode glyphs, the background the red pill unlocks.
- * Uses frame-based time so [speedMultiplier] changes smoothly without restarting animations.
- * On patching completion the rain surges forward and flares, then settles back into its drift.
+ * Falling columns of bytecode glyphs.
  */
 @Composable
 fun MatrixBackground(
     modifier: Modifier = Modifier,
-    enableParallax: Boolean = true,
-    speedMultiplier: Float = 1f,
-    patchingCompleted: Boolean = false
+    enableParallax: Boolean = true
 ) {
     val isDarkTheme = MaterialTheme.colorScheme.background.isDarkBackground()
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
     val maxAlpha = if (isDarkTheme) 0.85f else 0.5f
 
@@ -129,24 +118,7 @@ fun MatrixBackground(
     val source = remember { Rect() }
     val destination = remember { RectF() }
 
-    val animatedTime = rememberAnimatedTime(speedMultiplier)
-
-    // Completion surge: the rain jumps ahead and brightens before falling back into place
-    val burstProgress = remember { Animatable(0f) }
-
-    CompletionEffect(patchingCompleted) {
-        coroutineScope.launch {
-            burstProgress.snapTo(0f)
-            burstProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
-            )
-            burstProgress.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 1300, easing = FastOutSlowInEasing)
-            )
-        }
-    }
+    val animatedTime = rememberAnimatedTime()
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val columnCount = (with(density) { maxWidth.toPx() } / columnStep).toInt().coerceAtLeast(1)
@@ -181,7 +153,6 @@ fun MatrixBackground(
             val tiltX = parallaxState.tiltX.value
             val tiltY = parallaxState.tiltY.value
             val globalTime = animatedTime.value % CYCLE_MS
-            val burst = burstProgress.value
 
             // Every column restarts when the clock wraps, so the seam is faded over instead of shown
             val cycleFade = when {
@@ -206,11 +177,10 @@ fun MatrixBackground(
                         // brightness and ignores the depth its column falls at
                         val depthAlpha = if (column.dimmed && stream.phrase == null) 0.6f else 1f
                         val head =
-                            (globalTime * stream.fallSpeed + stream.phase * travel + burst * 12f) % travel
+                            (globalTime * stream.fallSpeed + stream.phase * travel) % travel
 
                         for (offset in 0 until stream.tail) {
-                            val alpha = (stream.fadeAt(offset) * depthAlpha * maxAlpha * cycleFade *
-                                    (1f + burst * 1.2f)).coerceIn(0f, 1f)
+                            val alpha = (stream.fadeAt(offset) * depthAlpha * maxAlpha * cycleFade).coerceIn(0f, 1f)
                             // A tail only ever dims towards its end, so the rest of it is gone too
                             if (alpha < 0.02f) break
 

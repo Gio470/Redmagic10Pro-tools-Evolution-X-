@@ -15,6 +15,7 @@ internal object MainUiLauncher {
         val homeTab: LinearLayout,
         val hardwareTab: LinearLayout,
         val softwareTab: LinearLayout,
+        val redMagicOsTab: LinearLayout,
         val settingsTab: LinearLayout
     )
 
@@ -22,15 +23,8 @@ internal object MainUiLauncher {
         activity: MainActivity,
         dp: (Int) -> Int,
         createHomeTab: () -> LinearLayout,
-        createHardwareTab: () -> LinearLayout,
-        createSoftwareTab: () -> LinearLayout,
         buildHeader: () -> TextView,
         wrapWithGlassBar: (View) -> View,
-        /** Raw per-frame vertical scroll delta (positive = scrolling down) of the one scroll
-         *  container shared by every tab, so the glass bar can collapse/expand the way
-         *  HorizontalFloatingToolbarAsScaffoldFabSample's floatingToolbarVerticalNestedScroll
-         *  does -- fired for whichever tab happens to be showing, since they all scroll inside
-         *  this same NestedScrollView. */
         /** How far the content moved, and where it is now. */
         onScrollDelta: (Int, Int) -> Unit
     ): Result {
@@ -92,12 +86,13 @@ internal object MainUiLauncher {
         val homeTab = createHomeTab()
         val hardwareTab = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         val softwareTab = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        // Not a bar destination: reached from the floating settings button instead.
+        val redMagicOsTab = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         val settingsTab = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 
         contentFrame.addView(homeTab)
         contentFrame.addView(hardwareTab)
         contentFrame.addView(softwareTab)
+        contentFrame.addView(redMagicOsTab)
         contentFrame.addView(settingsTab)
 
         root.addView(contentScroll)
@@ -114,6 +109,7 @@ internal object MainUiLauncher {
             homeTab = homeTab,
             hardwareTab = hardwareTab,
             softwareTab = softwareTab,
+            redMagicOsTab = redMagicOsTab,
             settingsTab = settingsTab
         )
     }

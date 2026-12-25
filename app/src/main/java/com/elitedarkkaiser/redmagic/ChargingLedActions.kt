@@ -9,8 +9,7 @@ object ChargingLedActions {
     internal fun editor(activity: android.app.Activity): android.widget.LinearLayout {
         val content = android.widget.LinearLayout(activity).apply { orientation = android.widget.LinearLayout.VERTICAL }
         fun read(enabled: String, effect: String, colour: String, default: Int, look: String = "steady") =
-            ChargingLedState.readProfile(activity, enabled, effect, colour, false, look, default)
-                .let { LedState(it.enabled, it.effect, it.color) }
+            CallLightingState.readLed(activity, enabled, effect, colour, look, default)
         var fan = read(ChargingLedState.FAN_ENABLED_KEY, ChargingLedState.FAN_EFFECT_KEY, ChargingLedState.FAN_COLOR_KEY, 5)
         var logo = read(ChargingLedState.LOGO_ENABLED_KEY, ChargingLedState.LOGO_EFFECT_KEY, ChargingLedState.LOGO_COLOR_KEY, 1)
         var triggers = read(ChargingLedState.SHOULDER_ENABLED_KEY, ChargingLedState.SHOULDER_EFFECT_KEY,

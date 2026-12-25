@@ -23,8 +23,7 @@ internal object DevicePartsUi {
             status = { listOf(PartsPrefs.TAP to "Tap", PartsPrefs.LIFT to "Lift", PartsPrefs.SCHEDULE to "Schedule")
                 .filter { PartsPrefs.bool(activity, it.first) }.joinToString(" · ") { it.second }.ifEmpty { "Off" } }) { ambient(activity) }
     )
-    private fun body(c: Context, text: String): TextView = TextView(c).apply {
-        this.text = text
+    private fun body(c: Context): TextView = TextView(c).apply {
         val m3 = M3(c); m3.styleText(this, M3.Type.bodyMedium, m3.onSurfaceVariant)
         setPadding(m3.dp(20), m3.dp(8), m3.dp(20), m3.dp(12))
     }
@@ -44,11 +43,13 @@ internal object DevicePartsUi {
         })
         render()
     }
-    private fun toggle(c: Context, m3: M3, key: String, title: String, detail: String, glyph: String): View {
+    private fun toggle(c: Context, m3: M3, key: String, title: String, detail: String, glyph: String,
+        made: (MaterialSwitch) -> Unit = {}): View {
         val switch = MaterialSwitch(c).apply {
             isChecked = PartsPrefs.bool(c, key)
             setOnCheckedChangeListener { _, checked -> PartsPrefs.set(c, key, checked) }
         }
+        made(switch)
         return m3.row(title, supporting = detail, glyph = glyph, trailing = switch)
     }
     private fun readings(): List<String> = PartsRuntime.temperatures.split(" · ")
@@ -89,7 +90,7 @@ internal object DevicePartsUi {
             Icons.MAGIC_KEY))
         live(content) {
             hero.set(PartsRuntime.performance, statusDetail(), readings())
-            // Changed from the quick controls notification while this page was open.
+            // Changed from the notification while this page was open.
             val saved = PartsPrefs.profile(activity)
             if (picker.value != saved) { picker.value = saved; describe(saved) }
         }
@@ -120,7 +121,7 @@ internal object DevicePartsUi {
         val schedule = ScheduleCard(activity)
         section.addView(schedule)
         section.addView(pageNote(activity, "The schedule only turns always-on display back on if the schedule turned it off."))
-        section.setExpanded(scheduleSwitch.isChecked, animate = false)
+        section.setExpanded(scheduleSwitch.isChecked)
         content.addView(section)
         live(content) {
             val paused = PartsPrefs.bool(activity, PartsPrefs.SUSPENDED)
@@ -169,7 +170,7 @@ internal object DevicePartsUi {
         live(content) {
             val parts = PartsRuntime.charge.split(" · ")
             hero.set(parts.first(), statusDetail(), parts.drop(1) + readings().drop(1))
-            // Changed from the quick controls notification while this page was open.
+            // Changed from the notification while this page was open.
             val saved = PartsPrefs.separation(activity)
             if (picker.value != saved) { picker.value = saved; describe(saved) }
         }
@@ -180,31 +181,50 @@ internal object DevicePartsUi {
         val m3 = M3(c)
         val content = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
         var rendering = false
+        val automatic = mutableMapOf<String, MaterialSwitch>()
         val manualMirror = MaterialSwitch(c).apply {
             isChecked = manual.isChecked
             setOnCheckedChangeListener { _, on -> if (!rendering) manual.isChecked = on }
         }
         content.addView(m3.row("Manual fan", supporting = "Keep the fan running independently of the automatic options", glyph = Icons.FAN, trailing = manualMirror))
-        content.addView(toggle(c, m3, PartsPrefs.GAMES, "Turn on in games", "Run the fan for apps in Game Space or your saved games", Icons.TRIGGERS))
-        content.addView(toggle(c, m3, PartsPrefs.FAST, "Turn on while fast charging", "Start at 15 W or more; keeps cooling with the screen off", Icons.CHARGING))
+        content.addView(toggle(c, m3, PartsPrefs.GAMES, "Turn on in games", "Run the fan for apps in Game Space or your saved games", Icons.TRIGGERS) { automatic[PartsPrefs.GAMES] = it })
+        content.addView(toggle(c, m3, PartsPrefs.FAST, "Turn on while fast charging", "Start at 15 W or more; keeps cooling with the screen off", Icons.CHARGING) { automatic[PartsPrefs.FAST] = it })
         content.addView(m3.row("Select games", supporting = "Game Space games are included automatically", glyph = Icons.TRIGGERS, onClick = {
             showGamePickerDialogUI(c) { PartsRuntime.sync(c) }
         }))
         val speed = ComposeSlider(c, PartsPrefs.fanLevel(c).toFloat(), 1f..5f, 3,
             onValueChange = { value -> PartsPrefs.set(c, PartsPrefs.FAN_LEVEL, value.toInt()) })
         content.addView(m3.block("Automatic fan speed").apply { addView(speed.view) })
-        val status = body(c, ""); content.addView(status)
+        val status = body(c); content.addView(status)
         live(content) {
             rendering = true; manualMirror.isChecked = manual.isChecked; rendering = false
+            // The Fan card's switch turns both of these off.
+            automatic.forEach { (key, switch) ->
+                val on = PartsPrefs.bool(c, key)
+                if (switch.isChecked != on) switch.isChecked = on
+            }
             status.text = if (CoolingOverrides.floor > 0) "Automatic cooling · minimum level ${CoolingOverrides.floor}" else "Automatic cooling is idle"
         }
         m3.connectRows(content)
         return content
     }
+    /**
+     * The fan's switch as its own page has it: the manual fan alone. The automatic options are on
+     * the page too, each with a switch of its own, so this neither shows nor changes them.
+     */
+    fun manualFanMaster(c: Context, old: IconifyGrid.Master): IconifyGrid.Master = IconifyGrid.Master(
+        read = old.read,
+        write = { on ->
+            old.write(on)
+            if (!on && CoolingOverrides.floor > 0) UiToast.info(c, "Automatic cooling is keeping the fan on")
+        }, enabled = old.enabled)
     fun fanMaster(c: Context, old: IconifyGrid.Master): IconifyGrid.Master = IconifyGrid.Master(
         read = { old.read() || PartsPrefs.bool(c, PartsPrefs.GAMES) || PartsPrefs.bool(c, PartsPrefs.FAST) || CoolingOverrides.floor > 0 },
         write = { on ->
-            if (!on) { PartsPrefs.set(c, PartsPrefs.GAMES, false); PartsPrefs.set(c, PartsPrefs.FAST, false) }
+            // A raised performance mode runs the fan whatever these two are, so they are left alone.
+            val mode = !on && CoolingOverrides.floor > 0 && PartsPrefs.profile(c) != PerformanceProfile.BALANCED
+            if (!on && !mode) { PartsPrefs.set(c, PartsPrefs.GAMES, false); PartsPrefs.set(c, PartsPrefs.FAST, false) }
             old.write(on)
+            if (mode) UiToast.info(c, "Performance mode is keeping the fan on")
         }, enabled = old.enabled)
 }

@@ -179,7 +179,6 @@ internal class ScheduleCard(private val activity: Activity) : LinearLayout(activ
         TimeSheet.show(
             activity,
             title = if (turningOff) "Turns off at" else "Back on at",
-            glyph = if (turningOff) Icons.MOON else Icons.SUN,
             minutes = PartsPrefs.minutes(activity, key),
             describe = { picked ->
                 val length = (if (turningOff) other - picked else picked - other).let { (it + DAY) % DAY }

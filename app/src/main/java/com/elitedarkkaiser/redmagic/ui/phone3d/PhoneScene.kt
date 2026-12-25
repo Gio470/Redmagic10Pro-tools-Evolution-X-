@@ -3,16 +3,18 @@ package com.elitedarkkaiser.redmagic.ui.phone3d
 import android.opengl.Matrix
 import com.elitedarkkaiser.redmagic.FanLedCycle
 import com.elitedarkkaiser.redmagic.HardwareController
+import com.elitedarkkaiser.redmagic.LedBrightness
+import com.elitedarkkaiser.redmagic.LedColor
 import com.elitedarkkaiser.redmagic.state.LedState
 import com.elitedarkkaiser.redmagic.ui.MotionPrefs
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
@@ -49,6 +51,21 @@ internal class PhoneScene {
         /** That side from end to end, with both triggers on it. */
         TRIGGERS(238f, 5f, floatArrayOf(22f, 0f, 0f), 64f, 176f, 4f, 2f),
         FRONT(-20f, 7f, floatArrayOf(0f, 0f, 0f), 100f, 184f, 6f, 2.5f),
+
+        /** The back and that side at once, for [Part]s to be pointed at. It hardly drifts. */
+        PARTS(236f, 5f, floatArrayOf(0f, -1.5f, 0f), 60f, 185f, 2.5f, 1f),
+    }
+
+    /** What on the phone a line can be drawn to: where it is, in its millimetres, and which way it faces. */
+    enum class Part(val at: FloatArray, val facing: FloatArray) {
+        VENT(floatArrayOf(38.07f, 39.21f, 0f), RIGHT),
+        KEY(floatArrayOf(38.6f, -19.29f, 0f), RIGHT),
+
+        /** The shoulder trigger away from the cameras. */
+        TRIGGER(floatArrayOf(38.07f, -67.71f, 0f), RIGHT),
+        /** Where its ring ends. */
+        FAN(floatArrayOf(16.5f, 38.3f, -4.45f), BACK),
+        LOGO(floatArrayOf(24.4f, -67.8f, -4.45f), BACK),
     }
 
     /** One frame's worth of what the renderer hands the shader. */
@@ -63,8 +80,9 @@ internal class PhoneScene {
         /** Four colours, one for each quarter of the fan's ring. */
         val fan = FloatArray(12)
         var fanLevel = 0f
-        var fanTurn = 0f
-        var fanComet = 0f
+
+        /** How far up each of those quarters is, on top of [fanLevel]. */
+        val fanLit = FloatArray(4)
         val logo = FloatArray(3)
         var logoLevel = 0f
         val trigger = FloatArray(3)
@@ -75,6 +93,9 @@ internal class PhoneScene {
 
         /** How far along its slot the Magic Key is: 0 where it rests, 1 pushed towards the cameras. */
         var key = 0f
+
+        /** Where each [Part] is, where that is asked for: across and down the view, from 0 to 1, and how far it faces it. */
+        var parts: FloatArray? = null
 
         /** Whether the next frame will differ from this one. */
         var moving = false
@@ -92,8 +113,11 @@ internal class PhoneScene {
     /** The view it rests in. */
     @Volatile var home = Shot.OVERVIEW
 
-    /** Whether it turns to look at a light or the fan when one is switched. */
-    @Volatile var follow = false
+    /** How far right of the middle it stands, in heights of the view. */
+    @Volatile var aside = 0f
+
+    /** Whether to say where each [Part] is. */
+    @Volatile var pointing = false
     @Volatile var motion = MotionPrefs.Preset.Q_BOUNCY
 
     private var time = 0.0
@@ -104,21 +128,24 @@ internal class PhoneScene {
     private var fanGlow = 0f
     private var logoGlow = 0f
     private var triggerGlow = 0f
+    private var fanDim = dimmed(LedBrightness.Zone.FAN)
+    private var logoDim = dimmed(LedBrightness.Zone.LOGO)
+    private var triggerDim = dimmed(LedBrightness.Zone.TRIGGERS)
     private var fanEffect = "steady"
     private var logoEffect = "steady"
     private var triggerEffect = "steady"
-    private var fanPattern = false
     private val fanColours = FloatArray(12)
     private val logoColour = FloatArray(3)
     private val triggerColour = FloatArray(3)
     private val quarters = HashMap<Int, FloatArray>()
+    private val fanClock = Clock()
+    private val logoClock = Clock()
+    private val triggerClock = Clock()
 
-    // The Magic Key's place in its slot, where it is going, and how fast.
+    // The Magic Key's place in its slot, and how fast it is going.
     private var key = 0f
-    private var keyGoal = 0f
     private var keySpeed = 0f
     private var keyShown = false
-    private var keyWaitsUntil = 0.0
 
     /** yaw, pitch, the focus, the distance, and the two sways. */
     private var pose: FloatArray? = null
@@ -148,13 +175,12 @@ internal class PhoneScene {
     private var zoomLow = 0.5f
     private var zoomHigh = 2f
 
-    private var followShot = Shot.OVERVIEW
-    private var followUntil = 0.0
-    private var seenFanLed: LedState? = null
-    private var seenLogoLed: LedState? = null
-    private var seenShoulderLed: LedState? = null
-    private var seenTurning = false
-    private var seenKeyUp: Boolean? = null
+    /** The views there is nothing to see in, on the finish last drawn. */
+    private var absent = emptySet<Shot>()
+
+    /** What it was told to look at for a moment, and until when. */
+    private var lookShot = Shot.OVERVIEW
+    private var lookUntil = 0.0
 
     // ---- The hand ----
 
@@ -163,7 +189,7 @@ internal class PhoneScene {
         returning = false
         yawSpeed = 0f
         pitchSpeed = 0f
-        followUntil = 0.0
+        lookUntil = 0.0
     }
 
     /** Stops it coasting, as a finger put on it does, and says whether it was. */
@@ -191,7 +217,7 @@ internal class PhoneScene {
         val from = min(zoom, zoomHigh)
         val to = (from * factor).coerceIn(zoomLow, zoomHigh)
         val ratio = to / from
-        panX = x + (panX - x) * ratio
+        panX = x - aside + (panX + aside - x) * ratio
         panY = y + (panY - y) * ratio
         zoom = to
     }
@@ -213,38 +239,35 @@ internal class PhoneScene {
     /** A tap puts a phone that has been moved back where it rests, and takes one that has not on to its next view. */
     @Synchronized fun tap(between: List<Shot>) {
         if (displaced()) returning = true
-        else home = between[(between.indexOf(home) + 1) % between.size]
-        followUntil = 0.0
+        else between.filter { it !in absent }.let { home = it[(it.indexOf(home) + 1) % it.size] }
+        lookUntil = 0.0
     }
 
     private fun displaced() = abs(shortWay(userYaw)) > 1f || abs(userPitch) > 1f ||
         abs(zoom - 1f) > 0.02f || abs(panX) > 0.01f || abs(panY) > 0.01f
 
-    /** Turns to [shot] for a moment, as it does by itself for whatever was just switched. */
-    @Synchronized fun look(shot: Shot) = lookAt(shot)
+    /** Turns to [shot] for a moment. */
+    @Synchronized fun look(shot: Shot) {
+        lookShot = shot
+        lookUntil = time + 3.0
+        // A light cannot be shown from wherever the hand left the phone.
+        if (displaced()) returning = true
+    }
 
     /**
      * The colours [state] lights its part in, for a legend beside the model: one, or the four of a
      * pattern going round from the top left. Only the fan's light has patterns, so [fan] says
      * whether it is that one.
      */
-    fun coloursOf(state: LedState, fan: Boolean): List<Int> {
-        val colour = if (fan) colourOf(state) else state.color
-        val pattern = HardwareController.FAN_LED_PATTERNS.firstOrNull { it.first == colour }?.second
-        val ids = when {
-            fan && colour == FanLedCycle.CYCLE_COLOR -> cycleColors.ifEmpty { FanLedCycle.DEFAULT_COLORS }.take(4)
-            fan && pattern != null && pattern.size >= 4 -> listOf(pattern[0], pattern[1], pattern[3], pattern[2])
-            else -> listOf(colour)
-        }
-        // What the model falls back on for an id it does not know: red on the fan, green elsewhere.
-        return ids.map { 0xFF000000.toInt() or (PALETTE[it] ?: PALETTE.getValue(if (fan) 1 else 5)) }
-    }
+    fun coloursOf(state: LedState, fan: Boolean): List<Int> = coloursOf(state, fan, cycleColors)
 
     // ---- One frame ----
 
-    @Synchronized fun step(dt: Float, aspect: Float, scale: Float, out: Frame) {
+    @Synchronized fun step(dt: Float, aspect: Float, scale: Float, finish: PhoneModel.Finish, out: Frame) {
+        absent = finish.absent
+        if (home in absent) home = Shot.OVERVIEW
         time += dt
-        val t = (time % 10000.0).toFloat()
+        val now = System.nanoTime()
 
         // The fan gathers speed quicker than it loses it. Its real speed, where the poll has read
         // one since it was last set; its level until then.
@@ -272,10 +295,14 @@ internal class PhoneScene {
             var colour = colourOf(fanLed)
             if (colour == FanLedCycle.CYCLE_COLOR) {
                 val list = cycleColors.ifEmpty { FanLedCycle.DEFAULT_COLORS }
-                colour = list[(floor(time / (cycleMs / 1000.0)).toLong() % list.size).toInt()]
+                // The real fan's colour, while the rotation is running on it.
+                val real = PhoneLive.fanLed
+                val running = real.enabled && real.color in list && PhoneLive.fanLedSince != 0L &&
+                    now - PhoneLive.fanLedSince < (cycleMs + CYCLE_LATE_MS) * 1_000_000L
+                colour = if (running) real.color
+                else list[(floor(time / (cycleMs / 1000.0)).toLong() % list.size).toInt()]
                 cycling = true
             }
-            fanPattern = HardwareController.FAN_LED_PATTERNS.any { it.first == colour }
             val wanted = quarters.getOrPut(colour) { quartersOf(colour) }
             val blend = if (fanGlow < 0.05f) 1f else 1f - exp(-dt / 0.08f)
             for (i in 0 until 12) {
@@ -285,64 +312,54 @@ internal class PhoneScene {
         }
         if (logoLed.enabled) {
             logoEffect = effectOf(logoLed)
-            linear(PALETTE[logoLed.color] ?: PALETTE.getValue(5), logoColour, 0)
+            linear(rgbOf(logoLed.color, 5), logoColour, 0)
         }
         if (shoulderLed.enabled) {
             triggerEffect = effectOf(shoulderLed)
-            linear(PALETTE[shoulderLed.color] ?: PALETTE.getValue(5), triggerColour, 0)
+            linear(rgbOf(shoulderLed.color, 5), triggerColour, 0)
         }
+        val fanFor = fanClock.runningFor(fanLed, PhoneLive.fanLed, PhoneLive.fanLedSince, now)
+        val logoFor = logoClock.runningFor(logoLed, PhoneLive.logoLed, PhoneLive.logoLedSince, now)
+        val triggerFor = triggerClock.runningFor(shoulderLed, PhoneLive.shoulderLed, PhoneLive.shoulderLedSince, now)
         fanGlow += (fanOn - fanGlow) * fade
         logoGlow += (logoOn - logoGlow) * fade
         triggerGlow += (triggerOn - triggerGlow) * fade
+        val fanDimmed = dimmed(LedBrightness.Zone.FAN)
+        val logoDimmed = dimmed(LedBrightness.Zone.LOGO)
+        val triggerDimmed = dimmed(LedBrightness.Zone.TRIGGERS)
+        fanDim += (fanDimmed - fanDim) * fade
+        logoDim += (logoDimmed - logoDim) * fade
+        triggerDim += (triggerDimmed - triggerDim) * fade
 
-        // Something switched: go and look at it for a moment.
         val still = motion == MotionPrefs.Preset.OFF
-        val keyUp = PhoneLive.magicKeyUp
-        if (follow && seenFanLed != null && !held) {
-            if (shoulderLed.enabled != seenShoulderLed?.enabled || (shoulderLed.enabled && shoulderLed != seenShoulderLed)) lookAt(Shot.TRIGGER)
-            if (fanLed.enabled != seenFanLed?.enabled || (fanLed.enabled && effectOf(fanLed) != effectOf(seenFanLed!!))) lookAt(Shot.FAN)
-            if (logoLed.enabled != seenLogoLed?.enabled || (logoLed.enabled && logoLed != seenLogoLed)) lookAt(Shot.LOGO)
-            if (turning != seenTurning) lookAt(Shot.FAN)
-            // Not the first reading of it, which is no one's doing.
-            if (keyUp != null && seenKeyUp != null && keyUp != seenKeyUp) {
-                // The key waits for the view to get there, or it would be over before it was seen.
-                if ((if (time < followUntil) followShot else home) != Shot.KEY) keyWaitsUntil = time + KEY_WAIT
-                lookAt(Shot.KEY)
-            }
-        }
-        seenFanLed = fanLed
-        seenLogoLed = logoLed
-        seenShoulderLed = shoulderLed
-        seenTurning = turning
-        seenKeyUp = keyUp
 
         // The Magic Key snaps from one end of its slot to the other, as it does under a thumb.
-        val keyWanted = if (keyUp == true) 1f else 0f
+        val keyWanted = if (PhoneLive.magicKeyUp == true) 1f else 0f
         if (still || !keyShown) {
             key = keyWanted
-            keyGoal = keyWanted
             keySpeed = 0f
             keyShown = true
         } else {
-            if (time >= keyWaitsUntil) keyGoal = keyWanted
             var left = dt
             while (left > 0f) {
                 val h = minOf(left, 1f / 120f)
-                keySpeed += (-KEY_SNAP * KEY_SNAP * (key - keyGoal) - 1.4f * KEY_SNAP * keySpeed) * h
+                keySpeed += (-KEY_SNAP * KEY_SNAP * (key - keyWanted) - 1.4f * KEY_SNAP * keySpeed) * h
                 key += keySpeed * h
                 left -= h
             }
-            if (abs(key - keyGoal) < 0.001f && abs(keySpeed) < 0.02f) {
-                key = keyGoal
+            if (abs(key - keyWanted) < 0.001f && abs(keySpeed) < 0.02f) {
+                key = keyWanted
                 keySpeed = 0f
             }
         }
 
         // The view: a spring towards the shot, the hand's turn on top, and a slow drift.
-        val shot = if (time < followUntil) followShot else home
+        val shot = if (time < lookUntil) lookShot else home
         val half = tan(Math.toRadians(FOV / 2.0)).toFloat()
         target[0] = shot.yaw; target[1] = shot.pitch
-        target[2] = shot.focus[0]; target[3] = shot.focus[1]; target[4] = shot.focus[2]
+        // Some finishes have what lights up somewhere else.
+        val focus = finish.focus[shot] ?: shot.focus
+        target[2] = focus[0]; target[3] = focus[1]; target[4] = shot.focus[2]
         target[5] = max(shot.fitH / 2f / half, shot.fitW / 2f / (half * aspect))
         target[6] = if (still) 0f else shot.swayYaw
         target[7] = if (still) 0f else shot.swayPitch
@@ -415,7 +432,8 @@ internal class PhoneScene {
         Matrix.translateM(out.place, 0, -p[2], -p[3], -p[4])
         // The eye keeps clear of the phone however it is turned: it backs off along its own line
         // until it is out of a box a little bigger than the phone's, and comes back as that allows.
-        val lineX = -2f * panX * half
+        val across = panX + aside
+        val lineX = -2f * across * half
         val lineY = -2f * panY * half
         var clear = Float.MAX_VALUE
         for (axis in 0 until 3) {
@@ -440,59 +458,112 @@ internal class PhoneScene {
             val x = if (corner and 1 == 0) -BODY[0] else BODY[0]
             val y = if (corner and 2 == 0) -BODY[1] else BODY[1]
             val z = if (corner and 4 == 0) -BODY[2] else BODY[2]
-            val across = (out.place[0] * x + out.place[4] * y + out.place[8] * z + out.place[12]) / span
+            val over = (out.place[0] * x + out.place[4] * y + out.place[8] * z + out.place[12]) / span
             val up = (out.place[1] * x + out.place[5] * y + out.place[9] * z + out.place[13]) / span
-            left = min(left, across)
-            right = max(right, across)
+            left = min(left, over)
+            right = max(right, over)
             low = min(low, up)
             high = max(high, up)
         }
-        panX = within(panX, KEEP - aspect / 2f - right, aspect / 2f - KEEP - left)
+        panX = within(panX, KEEP - aspect / 2f - right - aside, aspect / 2f - KEEP - left - aside)
         panY = within(panY, KEEP - 0.5f - high, 0.5f - KEEP - low)
 
-        out.eye[0] = -panX * span
+        out.eye[0] = -(panX + aside) * span
         out.eye[1] = -panY * span
         out.eye[2] = eye
         // The whole phone stays between the near and far planes, wherever on it the view is centred.
         val depth = eye - out.place[14]
         Matrix.perspectiveM(out.viewProj, 0, FOV, aspect, max(0.004f, depth - 0.095f), depth + 0.095f)
-        Matrix.translateM(out.viewProj, 0, panX * span, panY * span, -eye)
+        Matrix.translateM(out.viewProj, 0, (panX + aside) * span, panY * span, -eye)
+        out.parts = if (pointing) FloatArray(Part.entries.size * 3).also { findParts(finish, out, it) } else null
 
         fanColours.copyInto(out.fan)
-        out.fanLevel = fanGlow * level(fanEffect, t)
-        out.fanTurn = if (fanEffect == "flow") (t * 0.45f) % 1f else 0f
-        out.fanComet = if (fanEffect == "flow" && !fanPattern) 1f else 0f
+        for (quarter in 0 until 4) {
+            out.fanLit[quarter] = LedMotion.level(LedBrightness.Zone.FAN, fanEffect, fanFor, quarter)
+        }
+        out.fanLevel = fanGlow * fanDim
         logoColour.copyInto(out.logo)
-        out.logoLevel = logoGlow * level(logoEffect, t)
+        out.logoLevel = logoGlow * logoDim * LedMotion.level(LedBrightness.Zone.LOGO, logoEffect, logoFor)
         triggerColour.copyInto(out.trigger)
-        out.triggerLevel = triggerGlow * level(triggerEffect, t)
+        out.triggerLevel = triggerGlow * triggerDim * LedMotion.level(LedBrightness.Zone.TRIGGERS, triggerEffect, triggerFor)
         out.blur = 0.8f * ((spin - 0.04f) / 0.7f).coerceIn(0f, 1f)
         out.blurTurn = blurTurn
         out.rotorDegrees = rotor * 360f
         out.key = key
 
         // With motion off nothing drifts, so frames are only owed while something is changing.
-        out.moving = !still || held || returning || yawSpeed != 0f || pitchSpeed != 0f || time < followUntil ||
+        out.moving = !still || held || returning || yawSpeed != 0f || pitchSpeed != 0f || time < lookUntil ||
             spin > 0.002f || abs(want - spin) > 0.002f || key != keyWanted || keySpeed != 0f ||
             abs(fanOn - fanGlow) > 0.01f || abs(logoOn - logoGlow) > 0.01f || abs(triggerOn - triggerGlow) > 0.01f ||
+            abs(fanDimmed - fanDim) > 0.005f || abs(logoDimmed - logoDim) > 0.005f || abs(triggerDimmed - triggerDim) > 0.005f ||
             (fanGlow > 0.01f && (fanEffect != "steady" || cycling || coloursMoving)) ||
             (logoGlow > 0.01f && logoEffect != "steady") || (triggerGlow > 0.01f && triggerEffect != "steady")
     }
 
-    private fun lookAt(shot: Shot) {
-        followShot = shot
-        followUntil = time + 3.0
-        // A light cannot be shown from wherever the hand left the phone.
-        if (displaced()) returning = true
+    private val point = FloatArray(4)
+    private val seen = FloatArray(4)
+
+    /** Fills in [Frame.parts] for the view [out] has. */
+    private fun findParts(finish: PhoneModel.Finish, out: Frame, into: FloatArray) {
+        Part.entries.forEachIndexed { i, part ->
+            part.at.copyInto(point)
+            if (part == Part.LOGO) {
+                // The badge is not in the same place on every finish. Beside it, not over it.
+                finish.focus[Shot.LOGO]?.copyInto(point)
+                point[0] -= BADGE
+            }
+            point[3] = 1f
+            Matrix.multiplyMV(seen, 0, out.place, 0, point, 0)
+            var facing = 0f
+            var far = 0f
+            var size = 0f
+            for (axis in 0 until 3) {
+                val towards = out.eye[axis] - seen[axis]
+                val out3 = out.place[axis] * part.facing[0] + out.place[4 + axis] * part.facing[1] + out.place[8 + axis] * part.facing[2]
+                facing += towards * out3
+                far += towards * towards
+                size += out3 * out3
+            }
+            Matrix.multiplyMV(point, 0, out.viewProj, 0, seen, 0)
+            into[i * 3] = 0.5f + 0.5f * point[0] / point[3]
+            into[i * 3 + 1] = 0.5f - 0.5f * point[1] / point[3]
+            into[i * 3 + 2] = facing / sqrt(far * size)
+        }
     }
 
-    private companion object {
+    /** Tells how long a light has been running its effect, so the one drawn is where the real one is. */
+    private class Clock {
+        private var on = false
+        private var effect = ""
+        private var changedAt = 0L
+        private var from = 0L
+
+        /**
+         * For the light as it is [shown], in nanoseconds at [now]. That is counted from [since], when
+         * the real one was started, if the real one is doing the same: [live] is what it is doing.
+         * Otherwise it is counted from when this one was changed.
+         */
+        fun runningFor(shown: LedState, live: LedState, since: Long, now: Long): Long {
+            val wanted = effectOf(shown)
+            if (shown.enabled && (!on || wanted != effect)) changedAt = now
+            on = shown.enabled
+            effect = wanted
+            // One that has been switched off fades from wherever it had got to.
+            if (on) from = if (since != 0L && live.enabled && effectOf(live) == wanted) since else changedAt
+            return now - from + SEEN_LATE_NANOS
+        }
+    }
+
+    companion object {
+        /** The way out of the phone's right side, and of its back. */
+        val RIGHT = floatArrayOf(1f, 0f, 0f)
+        val BACK = floatArrayOf(0f, 0f, -1f)
+
         const val FOV = 20f
         const val POSE = 8
 
-        /** How quick the Magic Key's spring is, and how long it gives the view to reach it, in seconds. */
+        /** How quick the Magic Key's spring is. */
         const val KEY_SNAP = 18f
-        const val KEY_WAIT = 0.55
 
         /**
          * The nearest what is looked at comes, in millimetres, and the furthest it goes, in
@@ -511,6 +582,9 @@ internal class PhoneScene {
         /** How much of the view's height the phone's box has to stay inside by. */
         const val KEEP = 0.2f
 
+        /** From the middle of the badge to just past its edge, in millimetres. */
+        const val BADGE = 7.5f
+
         /** Half the phone's size in millimetres, from make_phone_model.py. */
         val BODY = floatArrayOf(38.07f, 81.71f, 4.45f)
 
@@ -523,11 +597,17 @@ internal class PhoneScene {
         /** The fan's top speed, from the phone's specifications. */
         const val MAX_RPM = 23000f
 
-        /** The LED colours by id, as the pickers show them. */
-        val PALETTE = mapOf(
-            1 to 0xFF0000, 3 to 0xFF8C00, 4 to 0xFFD600, 5 to 0x00E676,
-            6 to 0x00E5FF, 7 to 0x1565FF, 8 to 0xA020F0, 9 to 0xFF69B4,
-        )
+        /** An LED colour by id, as the pickers show it, or [otherwise]'s for an id that has none. */
+        fun rgbOf(id: Int, otherwise: Int): Int = LedColor.rgb(id) ?: LedColor.rgb(otherwise) ?: 0
+
+        /** About how long a frame takes from being worked out to being seen. */
+        const val SEEN_LATE_NANOS = 35_000_000L
+
+        /** How late the rotation's next colour may be before it is taken to have stopped. */
+        const val CYCLE_LATE_MS = 1500
+
+        /** How bright a light looks at the brightness it is set to. */
+        fun dimmed(zone: LedBrightness.Zone) = LedMotion.looks(LedBrightness.level(zone) / 100f)
 
         fun linear(rgb: Int, out: FloatArray, at: Int) {
             out[at] = ((rgb shr 16 and 255) / 255f).pow(2.2f)
@@ -541,6 +621,19 @@ internal class PhoneScene {
         fun colourOf(state: LedState) =
             if (state.effect.startsWith("preset:")) 100 + (state.effect.last().digitToIntOrNull() ?: 1) else state.color
 
+        /** See the one above. [cycle] are the colours of the fan's rotation. */
+        fun coloursOf(state: LedState, fan: Boolean, cycle: List<Int>): List<Int> {
+            val colour = if (fan) colourOf(state) else state.color
+            val pattern = HardwareController.FAN_LED_PATTERNS.firstOrNull { it.first == colour }?.second
+            val ids = when {
+                fan && colour == FanLedCycle.CYCLE_COLOR -> cycle.ifEmpty { FanLedCycle.DEFAULT_COLORS }.take(4)
+                fan && pattern != null && pattern.size >= 4 -> listOf(pattern[0], pattern[1], pattern[3], pattern[2])
+                else -> listOf(colour)
+            }
+            // What the model falls back on for an id it does not know: red on the fan, green elsewhere.
+            return ids.map { 0xFF000000.toInt() or rgbOf(it, if (fan) 1 else 5) }
+        }
+
         /**
          * The ring's four quarters for a colour id. A pattern's colours come in the order the
          * swatches draw them, top left, top right, bottom left, bottom right; the ring wants them
@@ -552,19 +645,8 @@ internal class PhoneScene {
             else List(4) { colour }
             return FloatArray(12).also { out ->
                 // What the hardware does with an id it does not know: red.
-                ids.forEachIndexed { i, id -> linear(PALETTE[id] ?: PALETTE.getValue(1), out, i * 3) }
+                ids.forEachIndexed { i, id -> linear(rgbOf(id, 1), out, i * 3) }
             }
-        }
-
-        /** How bright an effect is [t] seconds in. */
-        fun level(effect: String, t: Float): Float = when (effect) {
-            "breathe" -> 0.06f + 0.94f * (0.5f - 0.5f * cos(2f * Math.PI.toFloat() * t / 3.2f)).pow(1.5f)
-            "flashing" -> if (t % 0.9f < 0.45f) 1f else 0f
-            "burst" -> {
-                val p = t % 1.6f
-                max(exp(-9f * p), if (p > 0.22f) exp(-9f * (p - 0.22f)) else 0f)
-            }
-            else -> 1f
         }
     }
 }

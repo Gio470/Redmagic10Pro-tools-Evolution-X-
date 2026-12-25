@@ -23,17 +23,15 @@ import com.elitedarkkaiser.redmagic.ui.LightingTabUi
 import com.elitedarkkaiser.redmagic.ui.M3
 
 /**
- * What each of the phone's lights is doing, a line apiece, for beside the model that shows them:
- * a spot in the light's own colour, its name, and how it is set.
+ * What each of the phone's lights is doing, for beside the model that shows them: a spot in the
+ * light's own colour, its name, and how it is set.
  */
 @SuppressLint("ViewConstructor")
 internal class PhoneLegend(
     context: Context,
     private val scene: PhoneScene,
-    /** Each name over its setting, for a card with the height for it; beside it otherwise. */
-    stacked: Boolean,
-    /** Told the part of the phone a tapped line is about. Null leaves the lines untappable. */
-    onPick: ((PhoneScene.Shot) -> Unit)? = null,
+    /** Told the part of the phone a tapped one is about. */
+    onPick: (PhoneScene.Shot) -> Unit,
 ) : LinearLayout(context) {
     private class Line(val row: View, val name: String, val spot: Spot, val setting: TextView, val fan: Boolean)
 
@@ -46,54 +44,46 @@ internal class PhoneLegend(
             val spot = Spot(context)
             val title = TextView(context).apply {
                 text = name
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (stacked) 14f else 13f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                 typeface = Typeface.create(Typeface.SANS_SERIF, 700, false)
                 setTextColor(m3.onSurface)
                 maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
             }
             val setting = TextView(context).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (stacked) 12.5f else 12f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
                 typeface = Typeface.create(Typeface.SANS_SERIF, 600, false)
                 setTextColor(m3.onSurfaceVariant)
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                if (!stacked) gravity = Gravity.END
             }
+            val size = m3.dp(12)
             val row = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                val size = m3.dp(if (stacked) 12 else 10)
-                addView(spot, LayoutParams(size, size).apply { marginEnd = m3.dp(if (stacked) 12 else 8) })
-                if (stacked) {
-                    setPadding(m3.dp(8), m3.dp(7), m3.dp(8), m3.dp(7))
-                    addView(LinearLayout(context).apply {
-                        orientation = VERTICAL
-                        addView(title)
-                        addView(setting)
-                    }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                } else {
-                    minimumHeight = m3.dp(24)
+                setPadding(m3.dp(8), m3.dp(7), m3.dp(8), m3.dp(7))
+                addView(spot, LayoutParams(size, size).apply { marginEnd = m3.dp(12) })
+                addView(LinearLayout(context).apply {
+                    orientation = VERTICAL
                     addView(title)
-                    addView(setting, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        .apply { marginStart = m3.dp(8) })
-                }
-                if (onPick != null) {
-                    isClickable = true
-                    isFocusable = true
-                    background = RippleDrawable(
-                        ColorStateList.valueOf(ColorUtils.setAlphaComponent(m3.onSurface, 26)), null,
-                        GradientDrawable().apply { cornerRadius = m3.dpF(14f); setColor(Color.WHITE) },
-                    )
-                    setOnClickListener { onPick(shot) }
-                }
+                    addView(setting)
+                }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                isClickable = true
+                isFocusable = true
+                background = RippleDrawable(
+                    ColorStateList.valueOf(ColorUtils.setAlphaComponent(m3.onSurface, 26)),
+                    null,
+                    GradientDrawable().apply { cornerRadius = m3.dpF(14f); setColor(Color.WHITE) },
+                )
+                setOnClickListener { onPick(shot) }
             }
             addView(row, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             return Line(row, name, spot, setting, fan)
         }
         lines = listOf(
-            line(if (stacked) "Fan LED" else "Fan", true, PhoneScene.Shot.FAN),
-            line(if (stacked) "Logo LED" else "Logo", false, PhoneScene.Shot.LOGO),
-            line(if (stacked) "Trigger LED" else "Triggers", false, PhoneScene.Shot.TRIGGER),
+            line("Fan LED", true, PhoneScene.Shot.FAN),
+            line("Logo LED", false, PhoneScene.Shot.LOGO),
+            line("Trigger LED", false, PhoneScene.Shot.TRIGGER),
         )
     }
 

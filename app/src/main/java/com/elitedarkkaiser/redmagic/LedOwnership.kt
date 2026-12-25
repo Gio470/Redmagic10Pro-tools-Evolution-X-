@@ -3,7 +3,6 @@ package com.elitedarkkaiser.redmagic
 import android.content.Context
 
 enum class LedOwner {
-    NONE,
     NORMAL,
     GAME_MODE,
     CALL,
@@ -22,7 +21,8 @@ object LedOwnership {
 
     fun current(context: Context): LedOwner {
         return when {
-            ChargingLedState.isActive(context) -> LedOwner.CHARGING
+            // Looked at again, as the app may have been ended with the charger in.
+            ChargingLedState.isActive(context) && ChargingLedState.isChargingNow(context) -> LedOwner.CHARGING
             CallLightingState.isActive(context) -> LedOwner.CALL
             gameModeHasLights -> LedOwner.GAME_MODE
             else -> LedOwner.NORMAL

@@ -2,6 +2,7 @@ package com.elitedarkkaiser.redmagic
 
 import android.content.Context
 import com.elitedarkkaiser.redmagic.storage.AppPrefs
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneLive
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -20,6 +21,15 @@ internal object LedBrightness {
 
     private val levels = ConcurrentHashMap<Zone, Int>()
 
+    /** The effect [zone] was last saved with. */
+    fun effect(context: Context, zone: Zone): String = saved(context, zone).effect
+
+    private fun saved(context: Context, zone: Zone) = when (zone) {
+        Zone.FAN -> savedFanLedStateStorage(context)
+        Zone.LOGO -> savedLogoLedStateStorage(context)
+        Zone.TRIGGERS -> savedShoulderLedStateStorage(context)
+    }
+
     /** Once, as the app starts, so that no write has to wait for a preference file. */
     fun load(context: Context) {
         val prefs = context.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
@@ -33,6 +43,7 @@ internal object LedBrightness {
         levels[zone] = level
         context.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
             .edit().putInt(zone.key, level).apply()
+        PhoneLive.brightnessSet()
     }
 
     /**
@@ -41,21 +52,17 @@ internal object LedBrightness {
      * step is written at the new level anyway.
      */
     fun reapply(context: Context, zone: Zone): Boolean {
-        val state = when (zone) {
-            Zone.FAN -> savedFanLedStateStorage(context)
-            Zone.LOGO -> savedLogoLedStateStorage(context)
-            Zone.TRIGGERS -> savedShoulderLedStateStorage(context)
-        }
+        val state = saved(context, zone)
         if (!state.enabled) return true
         val wrote = when (zone) {
             Zone.FAN -> when {
                 state.color == FanLedCycle.CYCLE_COLOR -> return true
                 state.effect.startsWith("preset:") ->
-                    HardwareController.setFanLedStockPreset(state.effect.removePrefix("preset:"), keepLit = true)
-                else -> HardwareController.setFanLedEffect(state.effect, state.color, keepLit = true)
+                    HardwareController.setFanLedStockPreset(state.effect.removePrefix("preset:"))
+                else -> HardwareController.setFanLedEffect(state.effect, state.color)
             }
-            Zone.LOGO -> HardwareController.setLogoLedEffect(state.effect, state.color, keepLit = true)
-            Zone.TRIGGERS -> HardwareController.setShoulderLedEffect(state.effect, state.color, keepLit = true)
+            Zone.LOGO -> HardwareController.setLogoLedEffect(state.effect, state.color)
+            Zone.TRIGGERS -> HardwareController.setShoulderLedEffect(state.effect, state.color)
         }
         return wrote && !HardwareController.dimmingFailed(zone)
     }

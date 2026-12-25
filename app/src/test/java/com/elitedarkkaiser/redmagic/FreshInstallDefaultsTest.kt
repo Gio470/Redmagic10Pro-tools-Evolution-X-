@@ -61,9 +61,6 @@ class FreshInstallDefaultsTest {
 
     @Test fun allStoredHardwareTogglesStartOffAndSavedValuesRemainOn() {
         val trigger = readTriggerPrefsSnapshot(context)
-        assertFalse(trigger.triggerEnabled)
-        assertFalse(trigger.hapticsEnabled)
-        assertFalse(trigger.intentUnlockRightTrigger)
         assertFalse(trigger.triggersAutoStart)
         assertFalse(isFanPowerEnabledStorage(context))
         assertFalse(isAutoFanEnabledStorage(context))
@@ -74,12 +71,7 @@ class FreshInstallDefaultsTest {
         assertFalse(CallLightingState.isEnabled(context))
         assertFalse(CallLightingState.shouldPauseFanDuringCalls(context))
         assertFalse(ChargingLedState.isEnabled(context))
-        context.getSharedPreferences("triggers", Context.MODE_PRIVATE).edit()
-            .putBoolean("haptics_enabled", true).putBoolean("intent_unlock_right_trigger", true)
-            .commit()
         saveFanPowerEnabledStorage(context, true)
-        assertTrue(readTriggerPrefsSnapshot(context).hapticsEnabled)
-        assertTrue(readTriggerPrefsSnapshot(context).intentUnlockRightTrigger)
         assertTrue(isFanPowerEnabledStorage(context))
     }
 

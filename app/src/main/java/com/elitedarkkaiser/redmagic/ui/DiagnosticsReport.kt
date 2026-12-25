@@ -5,6 +5,9 @@ import android.os.Build
 import com.elitedarkkaiser.redmagic.BuildConfig
 import com.elitedarkkaiser.redmagic.HardwareController
 import com.elitedarkkaiser.redmagic.MagicKeyRuntime
+import com.elitedarkkaiser.redmagic.PermissionActions
+import com.elitedarkkaiser.redmagic.crosshair.Crosshair
+import com.elitedarkkaiser.redmagic.crosshair.CrosshairService
 import com.elitedarkkaiser.redmagic.gametrigger.GameTrigger
 import com.elitedarkkaiser.redmagic.gametrigger.TriggerSetup
 import com.elitedarkkaiser.redmagic.parts.CoolingOverrides
@@ -25,6 +28,11 @@ internal object DiagnosticsReport {
             appendLine("Permissions: ${TriggerSetup.lastMessage}; overlay=${trigger.overlay}; " +
                 "accessibility=${trigger.accessibility}")
             appendLine(GameTrigger.diagnostics(context))
+
+            section("Crosshair")
+            appendLine("On: ${Crosshair.enabled(context)}; status: ${CrosshairService.status ?: "not running"}")
+            appendLine("Everywhere: ${Crosshair.everywhere(context)}; games: ${Crosshair.games(context).size}; " +
+                "overlay=${trigger.overlay}; usage access=${PermissionActions.hasUsageStatsPermission(context)}")
 
             section("Magic Key")
             appendLine("Action: ${MagicKeyRuntime.mode(context).label}")

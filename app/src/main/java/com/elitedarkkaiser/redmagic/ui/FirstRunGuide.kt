@@ -206,11 +206,11 @@ internal object FirstRunGuide {
     private val TERMS: List<Pair<String, List<String>>> = listOf(
         "Root access" to listOf(
             "This app changes hardware settings as root.",
-            "Uninstalling does not undo them. Turn features off in the app first."
+            "Uninstalling undoes most of them, unless you turn that off in Settings."
         ),
         "RedMagic 10 Pro only" to listOf(
             "Built for the RedMagic 10 Pro (NX789J).",
-            "On other phones the Hardware and Software tabs stay locked."
+            "On other phones only the Home and Settings tabs work."
         ),
         "Heat and battery" to listOf(
             "Higher performance modes run hotter and use more battery.",
@@ -469,7 +469,7 @@ internal object FirstRunGuide {
         private fun show(index: Int, direction: Int) {
             // Not known until now: root may have been given on the page before.
             if (index == READY) {
-                badge.retitle(READY, if (PermissionRows.rootGranted(activity)) "All set" else "Almost there", null)
+                badge.retitle(READY, if (PermissionRows.rootGranted(activity)) "All set" else "Almost there")
             }
             val incoming = try {
                 build(index)
@@ -488,10 +488,10 @@ internal object FirstRunGuide {
             // Any page from before the last one has had its time to leave.
             for (at in pages.childCount - 1 downTo 0) {
                 val child = pages.getChildAt(at)
-                if (child !== outgoing?.view) pages.removeView(child)
+                if (child !== outgoing?.scroller) pages.removeView(child)
             }
-            pages.addView(incoming.view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            pages.page = incoming.view
+            pages.addView(incoming.scroller, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+            pages.page = incoming.scroller
 
             val animate = direction != 0
             badge.setScene(index, animate)
@@ -503,12 +503,12 @@ internal object FirstRunGuide {
             backCallback.isEnabled = replay || index > 0
 
             if (still()) {
-                outgoing?.let { pages.removeView(it.view) }
+                outgoing?.let { pages.removeView(it.scroller) }
                 return
             }
             val shift = m3.dpF(SLIDE_DP) * (if (direction == 0) 1 else direction)
             if (outgoing != null) {
-                val old = outgoing.view
+                val old = outgoing.scroller
                 old.animate().cancel()
                 // On from wherever a swipe left it, and not back to a set place first. It fades
                 // at an even pace and is gone before the next page has arrived: held back and
@@ -782,8 +782,8 @@ internal object FirstRunGuide {
 
         // ---- The pages ------------------------------------------------------------------------
 
-        /** A page, the parts of it that arrive one after another, and what it scrolls in. */
-        private class Page(val view: View, val pieces: List<View>, val scroller: NestedScrollView)
+        /** What a page scrolls in, and the parts of it that arrive one after another. */
+        private class Page(val pieces: List<View>, val scroller: NestedScrollView)
 
         private fun build(index: Int): Page {
             val content = LinearLayout(activity).apply {
@@ -810,7 +810,7 @@ internal object FirstRunGuide {
                 PERMISSIONS -> permissions(content)
                 else -> ready(content)
             }
-            return Page(scroller, pieces, scroller)
+            return Page(pieces, scroller)
         }
 
         private fun lead(text: String): TextView = TextView(activity).apply {
@@ -921,13 +921,13 @@ internal object FirstRunGuide {
                 if (PermissionRows.rootGranted(activity)) {
                     "Turn on anything else you want. You can change these later in Settings."
                 } else {
-                    "Root wasn't granted, so the Hardware and Software tabs are locked for now."
+                    "Root wasn't granted, so only the Home and Settings tabs work for now."
                 }
             ), wide())
 
             val quick = GuideCard(
                 activity, m3, "Quick controls",
-                "Fan, performance mode and charge separation in the notification shade.",
+                "Keep the fan, lights and performance mode in the notification shade.",
                 Icons.NOTIFICATION, CardShape.COOKIE_9, false, "Optional"
             )
             quick.setOn(QuickControls.enabled(activity), animate = false)

@@ -10,10 +10,7 @@ import android.view.View
 import android.widget.LinearLayout
 
 /** The last minute or so of a reading, as a line with the area under it filled. */
-class Sparkline(
-    context: Context,
-    private val accent: (M3) -> Int = { it.primary }
-) : View(context) {
+class Sparkline(context: Context) : View(context) {
 
     private val m3 = M3(context)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -46,17 +43,12 @@ class Sparkline(
         invalidate()
     }
 
-    fun clear() {
-        samples.clear()
-        invalidate()
-    }
-
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         // One point cannot be a line, and drawing it as a dot in the corner says less than nothing.
         if (samples.size < 2) return
 
-        val colour = accent(m3)
+        val colour = m3.primary
         val w = width.toFloat()
         val h = height.toFloat()
         val inset = m3.dpF(2f)

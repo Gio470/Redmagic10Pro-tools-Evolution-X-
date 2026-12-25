@@ -5,9 +5,6 @@
 
 package com.elitedarkkaiser.redmagic.ui.backgrounds
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -24,22 +20,16 @@ import kotlin.random.Random
 /**
  * Particles background - small particles drift with velocity, friction and soft edge bounce.
  * Nearby particles connect with faint lines (same as constellation but more dynamic and dense).
- * Uses a dedicated frame loop so physics run at display rate regardless of [speedMultiplier].
- * [speedMultiplier] controls the drift velocity scale.
- * On patching completion all particles explode outward from the screen center then drift back.
  */
 @Composable
 fun ParticlesBackground(
     modifier: Modifier = Modifier,
-    enableParallax: Boolean = true,
-    speedMultiplier: Float = 1f,
-    patchingCompleted: Boolean = false
+    enableParallax: Boolean = true
 ) {
     val primaryColor   = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val tertiaryColor  = MaterialTheme.colorScheme.tertiary
     val context        = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
     val parallaxState = rememberParallaxState(
         enableParallax = enableParallax,
@@ -73,27 +63,9 @@ fun ParticlesBackground(
         }
     }
 
-    // targetSpeedState updated via SideEffect so the physics loop stays reactive
-    val targetSpeedState = remember { mutableFloatStateOf(speedMultiplier) }
-    SideEffect { targetSpeedState.floatValue = speedMultiplier }
-
-    // explodeProgress 0→1: particles burst from center, then drift back naturally
-    val explodeProgress = remember { Animatable(0f) }
-
-    CompletionEffect(patchingCompleted) {
-        coroutineScope.launch {
-            explodeProgress.snapTo(0f)
-            // Burst outward
-            explodeProgress.animateTo(1f, tween(500, easing = FastOutSlowInEasing))
-            // Smooth return - ep goes 1→0 so push gradually decreases to zero
-            explodeProgress.animateTo(0f, tween(800, easing = FastOutSlowInEasing))
-        }
-    }
-
     // Physics loop - runs every display frame independently of Compose animation clock
     AnimationFrameEffect {
         var lastFrameMs = withInfiniteAnimationFrameMillis { it }
-        var currentSpeed = targetSpeedState.floatValue
         // Physics integrates the time it skipped, so a slower step moves particles the same
         // distance in fewer, larger increments
         var elapsedMs = 0f
@@ -103,15 +75,12 @@ fun ParticlesBackground(
                 val delta = (frameMs - lastFrameMs).coerceIn(0L, 64L).toFloat()
                 lastFrameMs = frameMs
 
-                // Lerp speed for smooth transitions
-                currentSpeed += (targetSpeedState.floatValue - currentSpeed) * (delta / 1000f) * 2.5f
-
                 elapsedMs += delta
                 pendingDelta += delta
                 if (elapsedMs < BACKGROUND_STEP_INTERVAL_MS) return@withInfiniteAnimationFrameMillis
                 elapsedMs -= BACKGROUND_STEP_INTERVAL_MS
 
-                val speedScale = currentSpeed * (pendingDelta / 16.67f)
+                val speedScale = pendingDelta / 16.67f
                 pendingDelta = 0f
 
                 particles.forEachIndexed { index, p ->
@@ -147,29 +116,16 @@ fun ParticlesBackground(
     Canvas(modifier = modifier.fillMaxSize()) {
         val tiltX = parallaxState.tiltX.value
         val tiltY = parallaxState.tiltY.value
-        val ep    = explodeProgress.value
-        val cx    = size.width  * 0.5f
-        val cy    = size.height * 0.5f
 
         val connectDist   = size.width * 0.22f
         val connectDistSq = connectDist * connectDist
 
-        // Compute screen positions with parallax and explosion offset
+        // Compute screen positions with parallax
         val positions = particles.map { p ->
             val parallaxStrength = 25f
             val baseX = p.x * size.width  + tiltX * parallaxStrength
             val baseY = p.y * size.height + tiltY * parallaxStrength
-
-            // During explosion push outward from center - ep smoothly goes 0→1→0
-            // so return is just the same offset shrinking back to zero (no snap)
-            if (ep > 0f) {
-                val dirX  = baseX - cx
-                val dirY  = baseY - cy
-                val eased = ep * ep
-                Offset(baseX + dirX * eased * 1.2f, baseY + dirY * eased * 1.2f)
-            } else {
-                Offset(baseX, baseY)
-            }
+            Offset(baseX, baseY)
         }
 
         // Draw connection lines
@@ -180,7 +136,7 @@ fun ParticlesBackground(
                 val distSq = dx * dx + dy * dy
                 if (distSq < connectDistSq) {
                     val proximity = 1f - sqrt(distSq) / connectDist
-                    val alpha = proximity * proximity * 0.10f + ep * 0.05f * proximity
+                    val alpha = proximity * proximity * 0.10f
                     val color = when ((particles[i].colorIndex + particles[j].colorIndex) % 3) {
                         0    -> primaryColor
                         1    -> secondaryColor
@@ -204,8 +160,8 @@ fun ParticlesBackground(
                 1    -> secondaryColor
                 else -> tertiaryColor
             }
-            val alpha  = 0.55f + ep * 0.3f
-            val radius = p.radius * (1f + ep * 0.8f)
+            val alpha  = 0.55f
+            val radius = p.radius
 
             drawCircle(color = color.copy(alpha = alpha * 0.2f), radius = radius * 2f, center = pos)
             drawCircle(color = color.copy(alpha = alpha),        radius = radius,      center = pos)

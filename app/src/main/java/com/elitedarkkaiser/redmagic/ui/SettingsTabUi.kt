@@ -12,16 +12,19 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.elitedarkkaiser.redmagic.RefreshIntervals
 import com.elitedarkkaiser.redmagic.ui.backgrounds.BackgroundType
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneFinish
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneHero
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneLive
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import java.util.WeakHashMap
 import kotlin.math.roundToInt
 
 /**
- * Settings, opened from the floating button over the nav bar.
+ * Settings, the last tab of the bar.
  *
- * The tab is a short grid of category cards in the Hardware and Software tabs' style, with a row of
- * chips summing up the current setup. Each card opens its category as a page of its own.
+ * The tab is a short grid of category cards in the Hardware and Software tabs' style. Each card
+ * opens its category as a page of its own.
  */
 object SettingsTabUi {
     data class Result(val view: LinearLayout)
@@ -37,6 +40,8 @@ object SettingsTabUi {
         val wide: Boolean = false,
         /** The card's live line: what the category is set to right now. */
         val status: (Context, SettingsTabDeps) -> String? = { _, _ -> null },
+        /** Whether this phone has any use for it. */
+        val shown: (Context) -> Boolean = { true },
         val build: (page: LinearLayout, context: Context, m3: M3, deps: SettingsTabDeps) -> Unit
     )
 
@@ -74,16 +79,14 @@ object SettingsTabUi {
             shape = CardShape.COOKIE_9,
             status = { c, _ ->
                 val bar = if (ThemePrefs.useDockedBar(c)) "Docked bar" else "Floating bar"
-                val glass = com.elitedarkkaiser.redmagic.ui.glassbar.isGlassBlurSupported() &&
-                    ThemePrefs.useGlassBlur(c)
-                if (glass) "$bar, glass" else bar
+                if (GlassPrefs.on) "$bar, glass" else bar
             }
         ) { page, c, m3, deps ->
             page.addView(m3.groupHeader("Bottom bar"))
             page.addView(dockedBarRow(c, m3, deps))
-            page.addView(glassRow(c, m3, deps))
+            page.addView(glassRow(c, m3))
             page.addView(edgeBlurRow(c, m3, deps))
-            page.addView(GlassPlaygroundUi.block(deps.activity(), m3) { deps.onGlassEffectsChanged(it) })
+            page.addView(GlassPlaygroundUi.block(deps.activity(), m3))
         },
         Category(
             title = "Background and cards",
@@ -103,6 +106,18 @@ object SettingsTabUi {
             page.addView(cardBlurRow(c, m3))
             page.addView(cardConnectRow(c, m3, deps))
             page.addView(cardTintRow(c, m3, deps))
+        },
+        Category(
+            title = "3D phone",
+            subtitle = "Pick your phone's color",
+            glyph = Icons.PHONE_LIFT,
+            group = "Look",
+            shape = CardShape.COOKIE_4,
+            status = { c, _ -> ThemePrefs.phoneFinish(c).label },
+            shown = { PhoneHero.supported(it) }
+        ) { page, c, m3, _ ->
+            PhoneHero.showcase(c)?.let { page.addView(it) }
+            page.addView(phoneFinishBlock(c, m3))
         },
         Category(
             title = "Motion",
@@ -137,7 +152,7 @@ object SettingsTabUi {
         },
         Category(
             title = "Quick controls",
-            subtitle = "Fan, performance and charging from the notification shade",
+            subtitle = "Fan, lights and performance from the notification shade",
             glyph = Icons.NOTIFICATION,
             group = "App",
             shape = CardShape.COOKIE_9,
@@ -180,6 +195,15 @@ object SettingsTabUi {
                     (activity as? androidx.activity.ComponentActivity)?.let { FirstRunGuide.replay(it) }
                 }
             ))
+        },
+        Category(
+            title = "Backup and reset",
+            subtitle = "Save your settings, or turn everything off",
+            glyph = Icons.COPY,
+            group = "App",
+            shape = CardShape.COOKIE_4
+        ) { page, _, m3, deps ->
+            BackupUi.build(page, deps.activity(), m3)
         },
         Category(
             title = "Diagnostics",
@@ -230,7 +254,7 @@ object SettingsTabUi {
         val m3 = M3(context)
         val activity = deps.activity()
 
-        val items = categories.mapIndexed { index, category ->
+        val items = categories.filter { it.shown(context) }.mapIndexed { index, category ->
             IconifyGrid.Item(
                 title = category.title,
                 subtitle = category.subtitle,
@@ -244,7 +268,7 @@ object SettingsTabUi {
                 onClick = { open(activity, deps, category) }
             )
         }
-        container.addView(IconifyGrid.build(context, items, chips = chips(context, deps)))
+        container.addView(IconifyGrid.build(context, items))
         m3.connectRows(container)
         m3.tintWidgets(container)
 
@@ -256,15 +280,6 @@ object SettingsTabUi {
         }
         return Result(view = container)
     }
-
-    /** The tab's summary: theme, sounds and temperature unit at a glance. */
-    private fun chips(context: Context, deps: SettingsTabDeps) = listOf(
-        IconifyGrid.Chip(Icons.THEME_MODE) { themeLabel(context) },
-        IconifyGrid.Chip(Icons.VOLUME_UP) {
-            if (UiSounds.enabled(context)) UiSounds.preset(context).label else "Muted"
-        },
-        IconifyGrid.Chip(Icons.TEMPERATURE) { if (deps.getUseFahrenheit()) "°F" else "°C" }
-    )
 
     private fun themeLabel(context: Context) = when (ThemePrefs.themeMode(context)) {
         ThemePrefs.MODE_LIGHT -> "Light"
@@ -301,7 +316,7 @@ object SettingsTabUi {
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             // Lifted into the page's own title by PageHost.
-            addView(M3Dialog.header(activity, category.title, glyph = category.glyph))
+            addView(M3Dialog.header(activity, category.title))
             category.build(this, activity, m3, deps)
         }
         m3.connectRows(content)
@@ -548,7 +563,7 @@ object SettingsTabUi {
         }
         return m3.row(
             title = "Docked navigation bar",
-            supporting = "Full-width bar with a Settings tab",
+            supporting = "Full-width bar at the bottom edge",
             glyph = Icons.DOCKED_BAR,
             trailing = switch,
             onClick = { switch.toggle() }
@@ -660,6 +675,22 @@ object SettingsTabUi {
             setPadding(0, m3.dp(M3.Space.xs), 0, 0)
         })
     }
+
+    /** Which finish the 3D phone wears. Every one on screen changes as soon as it is picked. */
+    private fun phoneFinishBlock(context: Context, m3: M3): LinearLayout =
+        m3.block("Phone color", Icons.COLOR_PALETTE).apply {
+            val glyphs = mapOf(
+                PhoneFinish.LIGHTSPEED to Icons.FLASH,
+                PhoneFinish.SHADOW to Icons.MONOCHROME,
+                PhoneFinish.MOONLIGHT to Icons.MOON,
+                PhoneFinish.DUSK to Icons.DUSK,
+                PhoneFinish.GOLDEN_SAGA to Icons.CROWN
+            )
+            addView(ChoiceGroup(context,
+                PhoneFinish.entries.map { Choice(it.label, it, glyphs[it]) },
+                ThemePrefs.phoneFinish(context)
+            ) { PhoneLive.finishSet(context, it) }.view)
+        }
 
     /**
      * Motion intensity, after YukiSU's: how springy every card and button press is. Applies from
@@ -788,20 +819,20 @@ object SettingsTabUi {
         )
     }
 
-    private fun glassRow(context: Context, m3: M3, deps: SettingsTabDeps): LinearLayout {
+    private fun glassRow(context: Context, m3: M3): LinearLayout {
         val supported = com.elitedarkkaiser.redmagic.ui.glassbar.isGlassBlurSupported()
         val switch = MaterialSwitch(context).apply {
-            isChecked = supported && ThemePrefs.useGlassBlur(context)
+            isChecked = GlassPrefs.on
             isEnabled = supported
             setOnCheckedChangeListener { _, checked ->
-                ThemePrefs.setUseGlassBlur(context, checked)
-                deps.onGlassBlurChanged(checked)
+                // After the switch has moved: it is made of glass too, and changes with it.
+                post { GlassPrefs.setOn(context, checked) }
             }
         }
         return m3.row(
-            title = "Liquid glass bottom bar",
+            title = "Liquid glass",
             supporting = if (supported) {
-                "Blur what's behind the bottom bar and Settings button."
+                "Glass for the bar, buttons, sliders and menus."
             } else {
                 "Needs Android 13 or newer."
             },

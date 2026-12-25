@@ -6,6 +6,7 @@ import com.elitedarkkaiser.redmagic.savedFanLedStateStorage
 import com.elitedarkkaiser.redmagic.savedLogoLedStateStorage
 import com.elitedarkkaiser.redmagic.savedShoulderLedStateStorage
 import com.elitedarkkaiser.redmagic.state.LedState
+import com.elitedarkkaiser.redmagic.ui.ThemePrefs
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
@@ -35,12 +36,34 @@ internal object PhoneLive {
     @Volatile var shoulderLed = LedState()
         private set
 
+    /**
+     * When each light was last sent its program, by [System.nanoTime], which is when it began its
+     * effect. 0 until this process has lit it.
+     */
+    @Volatile var fanLedSince = 0L
+        private set
+    @Volatile var logoLedSince = 0L
+        private set
+    @Volatile var shoulderLedSince = 0L
+        private set
+
     /** Whether the Magic Key is pushed towards the cameras. Null until it has been read. */
     @Volatile var magicKeyUp: Boolean? = null
         private set
 
+    /** Which of its finishes the model wears, as chosen in Settings. */
+    @Volatile var finish = PhoneFinish.LIGHTSPEED
+        private set
+
     /** When the fan was last written to, by [System.nanoTime]. */
     @Volatile private var fanWrittenAt = 0L
+
+    /** Whether anything has been heard of the fan yet: until then the two above are made up. */
+    @Volatile private var fanKnown = false
+
+    /** The level the fan runs at, 0 for a fan that is off, or null while that is not known. */
+    val fanNow: Int? get() = if (!fanKnown) null else if (fanOn) fanLevel else 0
+    private var finishKnown = false
     private var fanLedKnown = false
     private var logoLedKnown = false
     private var shoulderLedKnown = false
@@ -52,6 +75,7 @@ internal object PhoneLive {
 
     @Synchronized
     fun seed(context: Context) {
+        if (!finishKnown) { finish = ThemePrefs.phoneFinish(context); finishKnown = true }
         if (!fanLedKnown) {
             // A rotation is shown one written colour at a time, so the fan on screen changes only
             // when the real one does. Until its first step is written, that is where it starts.
@@ -64,11 +88,22 @@ internal object PhoneLive {
         if (!shoulderLedKnown) { shoulderLed = savedShoulderLedStateStorage(context); shoulderLedKnown = true }
     }
 
+    /** Another finish was chosen: saves it, and every phone on screen changes to it. */
+    @Synchronized
+    fun finishSet(context: Context, finish: PhoneFinish) {
+        ThemePrefs.setPhoneFinish(context, finish)
+        finishKnown = true
+        if (finish == this.finish) return
+        this.finish = finish
+        changed()
+    }
+
     /** The fan's level was written; 0 switches it off. */
     fun fanSet(level: Int) {
         fanLevel = level
         fanOn = level > 0
         rpm = null
+        fanKnown = true
         fanWrittenAt = System.nanoTime()
         changed()
     }
@@ -77,6 +112,7 @@ internal object PhoneLive {
     fun fanSwitched(on: Boolean) {
         fanOn = on
         rpm = null
+        fanKnown = true
         fanWrittenAt = System.nanoTime()
         changed()
     }
@@ -87,16 +123,19 @@ internal object PhoneLive {
      */
     fun fanRead(on: Boolean, level: Int, rpm: Int?) {
         if (fanWrittenAt != 0L && System.nanoTime() - fanWrittenAt < STALE_READ_NANOS) return
-        if (on == fanOn && level == fanLevel && rpm == this.rpm) return
+        if (fanKnown && on == fanOn && level == fanLevel && rpm == this.rpm) return
+        fanKnown = true
         fanOn = on
         fanLevel = level
         this.rpm = rpm
         changed()
     }
 
+    /** The fan's light was sent [state]'s program at [since]. The same for the other two, below. */
     @Synchronized
-    fun fanLedSet(state: LedState) {
+    fun fanLedSet(state: LedState, since: Long = fanLedSince) {
         fanLedKnown = true
+        fanLedSince = since
         if (state == fanLed) return
         fanLed = state
         changed()
@@ -106,8 +145,9 @@ internal object PhoneLive {
     fun fanLedOff() = fanLedSet(fanLed.copy(enabled = false))
 
     @Synchronized
-    fun logoLedSet(state: LedState) {
+    fun logoLedSet(state: LedState, since: Long = logoLedSince) {
         logoLedKnown = true
+        logoLedSince = since
         if (state == logoLed) return
         logoLed = state
         changed()
@@ -117,8 +157,9 @@ internal object PhoneLive {
     fun logoLedOff() = logoLedSet(logoLed.copy(enabled = false))
 
     @Synchronized
-    fun shoulderLedSet(state: LedState) {
+    fun shoulderLedSet(state: LedState, since: Long = shoulderLedSince) {
         shoulderLedKnown = true
+        shoulderLedSince = since
         if (state == shoulderLed) return
         shoulderLed = state
         changed()
@@ -127,11 +168,18 @@ internal object PhoneLive {
     @Synchronized
     fun shoulderLedOff() = shoulderLedSet(shoulderLed.copy(enabled = false))
 
+    /** The triggers' lights were started over as they were, at [since]. */
+    @Synchronized
+    fun shoulderLedRestarted(since: Long) { shoulderLedSince = since }
+
     fun magicKeySet(up: Boolean) {
         if (magicKeyUp == up) return
         magicKeyUp = up
         changed()
     }
+
+    /** A light's brightness was set. The model asks [com.elitedarkkaiser.redmagic.LedBrightness] for it. */
+    fun brightnessSet() = changed()
 
     private fun changed() = watchers.forEach { it.run() }
 

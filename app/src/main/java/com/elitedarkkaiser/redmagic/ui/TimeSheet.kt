@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
@@ -76,7 +75,6 @@ internal object TimeSheet {
     fun show(
         activity: Activity,
         title: String,
-        glyph: String,
         minutes: Int,
         describe: (Int) -> String,
         onSet: (Int) -> Unit
@@ -88,7 +86,6 @@ internal object TimeSheet {
             is24Hour = DateFormat.is24HourFormat(activity)
         )
         val clock = ComposeView(activity).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 MaterialTheme(colorScheme = m3.composeColorScheme()) {
                     // What the dial and the resting figures are set into: the top of the tonal
@@ -153,7 +150,7 @@ internal object TimeSheet {
 
         lateinit var panel: Panel
         val content = M3Dialog.panel(activity).apply {
-            addView(M3Dialog.header(activity, title, glyph = glyph))
+            addView(M3Dialog.header(activity, title))
             addView(
                 HoldsItsDrags(activity).apply {
                     addView(clock, FrameLayout.LayoutParams(

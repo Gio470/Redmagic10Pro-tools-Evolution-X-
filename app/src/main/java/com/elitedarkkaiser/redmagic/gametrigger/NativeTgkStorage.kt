@@ -234,43 +234,39 @@ data class NativeTgkProfile(
         )
     }
 
+    /** Only one trigger can aim, so choosing Drag aim for one takes it off the other. */
     fun withTriggerBehavior(
         left: Boolean,
         behavior: NativeTgkTriggerBehavior,
         count: Int
     ): NativeTgkProfile {
         val active = activeLayout()
-        if (active == null) {
-            return if (left) {
-                copy(
-                    leftBehavior = behavior,
-                    leftRapidFireCount = count
-                )
-            } else {
-                copy(
-                    rightBehavior = behavior,
-                    rightRapidFireCount = count
-                )
-            }
+        val leftNow = active?.leftBehavior ?: leftBehavior
+        val rightNow = active?.rightBehavior ?: rightBehavior
+        val leftCount = active?.leftRapidFireCount ?: leftRapidFireCount
+        val rightCount = active?.rightRapidFireCount ?: rightRapidFireCount
+        val other = if (left) rightNow else leftNow
+        val otherCount = if (left) rightCount else leftCount
+        val (otherBehavior, otherTaps) = when {
+            !behavior.isDragAim || !other.isDragAim -> other to otherCount
+            other == NativeTgkTriggerBehavior.DRAG_AIM_RAPID_FIRE -> NativeTgkTriggerBehavior.RAPID_FIRE to otherCount
+            else -> NativeTgkTriggerBehavior.SINGLE_TOUCH to 0
         }
+        val newLeft = if (left) behavior else otherBehavior
+        val newRight = if (left) otherBehavior else behavior
+        val newLeftCount = if (left) count else otherTaps
+        val newRightCount = if (left) otherTaps else count
 
-        return copy(
-            layouts = layouts.map {
-                if (it.id != active.id) {
-                    it
-                } else if (left) {
-                    it.copy(
-                        leftBehavior = behavior,
-                        leftRapidFireCount = count
-                    )
-                } else {
-                    it.copy(
-                        rightBehavior = behavior,
-                        rightRapidFireCount = count
-                    )
-                }
-            }
+        if (active == null) return copy(
+            leftBehavior = newLeft, leftRapidFireCount = newLeftCount,
+            rightBehavior = newRight, rightRapidFireCount = newRightCount
         )
+        return copy(layouts = layouts.map {
+            if (it.id != active.id) it else it.copy(
+                leftBehavior = newLeft, leftRapidFireCount = newLeftCount,
+                rightBehavior = newRight, rightRapidFireCount = newRightCount
+            )
+        })
     }
 }
 
@@ -291,24 +287,13 @@ object NativeTgkStorage {
     const val MAX_LAYOUTS_PER_PROFILE = 5
 
     /** Save & enable is explicit; Save only and fresh installs keep the user's switch states. */
-    @Synchronized fun saveMapping(context: Context, packageName: String, orientation: NativeTgkOrientation,
-        mapping: NativeTgkOrientationMapping, enable: Boolean): Boolean {
-        if (!mapping.isComplete()) return false
-        val profile = getProfile(context, packageName) ?: return false
-        val updated = profile.withMapping(orientation, mapping).let { if (enable) it.copy(enabled = true) else it }
-        // Persist targets and both enable states in one disk transaction. Never report success
-        // when only one half of Save & enable reached storage.
-        if (!commitProfile(context, updated, if (enable) true else null)) return false
-        val saved = getProfile(context, packageName) ?: return false
-        return saved.mappingFor(orientation) == mapping &&
-            (!enable || (saved.enabled && enabled(context)))
-    }
-
     @Synchronized fun saveDraft(context: Context, draft: TriggerEditorDraft, enable: Boolean): Boolean {
         if (draft.mapping?.isComplete() != true) return false
         val current = getProfile(context, draft.profile.packageName) ?: return false
         val merged = draft.mergeInto(current) ?: return false
         val updated = if (enable) merged.copy(enabled = true) else merged
+        // Persist targets and both enable states in one disk transaction. Never report success
+        // when only one half of Save & enable reached storage.
         if (!commitProfile(context, updated, if (enable) true else null)) return false
         val saved = getProfile(context, current.packageName) ?: return false
         return saved.mappingFor(draft.orientation) == draft.mapping && saved.activeLayoutId == updated.activeLayoutId &&

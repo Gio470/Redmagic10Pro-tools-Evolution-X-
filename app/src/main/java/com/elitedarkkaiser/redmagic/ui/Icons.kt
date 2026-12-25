@@ -70,7 +70,6 @@ object Icons {
     /** `star` */ const val LOGO = "\uf005"
     /** `gamepad` */ const val GAME_MODE = "\uf11b"
     /** `table-cells-large` */ const val APP_LIST = "\uf009"
-    /** `wand-magic-sparkles` */ const val PROFILE = "\ue2ca"
     /** `phone` */ const val CALLS = "\uf095"
     /** `pause` */ const val PAUSE = "\uf04c"
 
@@ -133,6 +132,8 @@ object Icons {
 
     /** `sun` */ const val SUN = "\uf185"
     /** `moon` */ const val MOON = "\uf186"
+    /** `cloud-moon` */ const val DUSK = "\uf6c3"
+    /** `crown` */ const val CROWN = "\uf521"
     /** `minus` */ const val MINUS = "\uf068"
     /** `feather` */ const val FEATHER = "\uf52d"
     /** `basketball` */ const val BOUNCE = "\uf434"
@@ -165,9 +166,20 @@ object Icons {
     /** `bell` */ const val NOTIFICATION = "\uf0f3"
     /** `hashtag` -- root, after the prompt a root shell shows. */ const val ROOT = "\uf292"
     /** `chart-simple` -- usage access. */ const val USAGE = "\ue473"
-    /** `window-restore` -- drawing over other apps. */ const val OVERLAY = "\uf2d2"
-    /** `universal-access` */ const val ACCESSIBILITY = "\uf29a"
     /** `scale-balanced` */ const val DISCLAIMER = "\uf24e"
-    /** `circle-check` */ const val DONE = "\uf058"
     /** `book-open` */ const val GUIDE = "\uf518"
+
+    // The RedMagic OS tab.
+    /** `square-plus` */ const val ANY_APP = "\uf0fe"
+    /** `thumbtack` */ const val DROP_POSITION = "\uf08d"
+    /** `gauge-high` */ const val GAME_ASSIST = "\uf625"
+    /** `crown` */ const val GLOBAL_GAME = "\uf521"
+    /** `eye-slash` */ const val HIDE = "\uf070"
+    /** `arrow-up-right-from-square` */ const val OFFSCREEN = "\uf08e"
+    /** `expand` */ const val RESOLUTION = "\uf065"
+    /** `clone` */ const val SMALL_WINDOW = "\uf24d"
+    /** `table-columns` */ const val SPLIT = "\uf0db"
+    /** `pen` */ const val WATERMARK = "\uf304"
+    /** `window-restore` */ const val WINDOW = "\uf2d2"
+    /** `window-minimize` */ const val WINDOW_MIN = "\uf2d1"
 }

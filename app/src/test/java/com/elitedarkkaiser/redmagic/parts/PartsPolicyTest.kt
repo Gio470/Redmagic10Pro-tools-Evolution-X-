@@ -5,7 +5,7 @@ import org.junit.Test
 
 class PartsPolicyTest {
     @Test fun gameHoldRidesOutRecentsFlickerAndReleasesAfterGrace() {
-        val hold = PartsPolicy.GameHold(graceMs = 8_000)
+        val hold = PartsPolicy.GameHold()
         assertFalse(hold.update(0, inGame = false, screenOn = true))
         assertTrue(hold.update(1_000, inGame = true, screenOn = true))
         // Recents alternates game / launcher samples: the fan must stay on.

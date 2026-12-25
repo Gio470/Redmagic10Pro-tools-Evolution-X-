@@ -17,8 +17,15 @@ internal class PhoneModel(
     val nodes: Map<String, FloatArray>,
     /** How far each node that slides goes from there, as what it shows goes from off to on. */
     val slides: Map<String, FloatArray>,
+    /** What each finish looks like, by [PhoneFinish.id]. */
+    val finishes: Map<String, Finish>,
+    /** What comes up through the back: where each is and how wide, for uHoles in phone.frag. */
+    val holes: FloatArray,
 ) {
     class Material(
+        val name: String,
+        /** The group of parts this is for, or null for one that every finish has. */
+        val only: String?,
         val base: FloatArray,
         val metal: Float,
         val rough: Float,
@@ -26,6 +33,16 @@ internal class PhoneModel(
         val kind: Int,
         /** Laid over what is behind it, after everything solid. */
         val blend: Boolean,
+    )
+
+    /** One finish: how it paints the model, and where on it to look for what lights up. */
+    class Finish(
+        /** One for each of [parts], or null for a part this finish does not have. */
+        val materials: List<Material?>,
+        /** Where a shot looks, across and up in millimetres, if not where the shot says. */
+        val focus: Map<PhoneScene.Shot, FloatArray>,
+        /** Shots of something this finish does not have. */
+        val absent: Set<PhoneScene.Shot>,
     )
 
     /** One draw call's worth: the triangles of one node that share a material. */
@@ -47,7 +64,7 @@ internal class PhoneModel(
         /** The material kinds, in the order phone.frag numbers them. */
         val KINDS = listOf(
             "plain", "led_fan", "led_logo", "display", "fan_blur", "glow_fan", "glow_logo", "glass", "fan_cavity",
-            "led_trigger", "glow_trigger",
+            "led_trigger", "glow_trigger", "under", "cloth", "brushed", "coil", "carbon", "facets", "cover", "turned", "duct", "spun",
         )
 
         private const val GLB = 0x46546C67
@@ -87,11 +104,14 @@ internal class PhoneModel(
                     val m = list.getJSONObject(i)
                     val pbr = m.getJSONObject("pbrMetallicRoughness")
                     val base = pbr.getJSONArray("baseColorFactor")
+                    val extras = m.getJSONObject("extras")
                     Material(
+                        name = m.getString("name"),
+                        only = if (extras.has("only")) extras.getString("only") else null,
                         base = FloatArray(4) { base.getDouble(it).toFloat() },
                         metal = pbr.getDouble("metallicFactor").toFloat(),
                         rough = pbr.getDouble("roughnessFactor").toFloat(),
-                        kind = KINDS.indexOf(m.optJSONObject("extras")?.optString("kind")).coerceAtLeast(0),
+                        kind = KINDS.indexOf(extras.optString("kind")).coerceAtLeast(0),
                         blend = m.optString("alphaMode") == "BLEND",
                     )
                 }
@@ -131,12 +151,51 @@ internal class PhoneModel(
                     )
                 }
             }
+            // Stable, so the laid-over parts keep the order the file gives them.
+            parts.sortBy { it.material.blend }
+
+            val looks = gltf.getJSONObject("extras").getJSONArray("finishes")
+            val finishes = HashMap<String, Finish>()
+            for (f in 0 until looks.length()) {
+                val look = looks.getJSONObject(f)
+                val shows = look.getJSONArray("show").let { list -> List(list.length()) { list.getString(it) } }
+                val paint = look.getJSONObject("paint")
+                val painted = materials.associateWith { m ->
+                    val p = paint.optJSONObject(m.name)
+                    when {
+                        m.only != null && m.only !in shows -> null
+                        p == null -> m
+                        else -> Material(
+                            name = m.name,
+                            only = m.only,
+                            base = p.getJSONArray("base").let { c -> FloatArray(4) { c.getDouble(it).toFloat() } },
+                            metal = p.getDouble("metal").toFloat(),
+                            rough = p.getDouble("rough").toFloat(),
+                            kind = KINDS.indexOf(p.getString("kind")).coerceAtLeast(0),
+                            blend = m.blend,
+                        )
+                    }
+                }
+                val focus = HashMap<PhoneScene.Shot, FloatArray>()
+                val absent = HashSet<PhoneScene.Shot>()
+                val places = look.getJSONObject("focus")
+                for (shot in PhoneScene.Shot.entries) {
+                    val name = shot.name.lowercase()
+                    if (!places.has(name)) continue
+                    val place = places.optJSONArray(name)
+                    if (place == null) absent += shot
+                    else focus[shot] = FloatArray(2) { place.getDouble(it).toFloat() }
+                }
+                finishes[look.getString("id")] = Finish(parts.map { painted[it.material] }, focus, absent)
+            }
+            val holes = gltf.getJSONObject("extras").getJSONArray("holes")
             return PhoneModel(
-                // Stable, so the laid-over parts keep the order the file gives them.
-                parts = parts.sortedBy { it.material.blend },
+                parts = parts,
                 scale = root.optJSONArray("scale")?.getDouble(0)?.toFloat() ?: 1f,
                 nodes = nodes,
                 slides = slides,
+                finishes = finishes,
+                holes = FloatArray(holes.length() * 3) { holes.getJSONArray(it / 3).getDouble(it % 3).toFloat() },
             )
         }
     }

@@ -5,18 +5,15 @@
 
 package com.elitedarkkaiser.redmagic.ui.backgrounds
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -25,22 +22,16 @@ import kotlin.random.Random
 
 /**
  * Animated polygon mesh background with chaotic 3D motion.
- * Uses frame-based time so [speedMultiplier] changes smoothly without restarting animations.
- * On patching completion a circular ripple wave propagates from the mesh center outward,
- * displacing nodes along the Z-axis, then decays back to zero.
  */
 @Composable
 fun MeshBackground(
     modifier: Modifier = Modifier,
-    enableParallax: Boolean = true,
-    speedMultiplier: Float = 1f,
-    patchingCompleted: Boolean = false
+    enableParallax: Boolean = true
 ) {
     val primaryColor   = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val tertiaryColor  = MaterialTheme.colorScheme.tertiary
     val context        = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
     val parallaxState = rememberParallaxState(
         enableParallax = enableParallax,
@@ -51,34 +42,14 @@ fun MeshBackground(
     // Generate mesh grid - random offsets and Z amplitudes per node
     val meshNodes = remember { generateMeshGrid() }
 
-    // time accumulates in ms at speed 1x - same effective period as the original 20 000 ms half-cycle
-    val time = rememberAnimatedTime(speedMultiplier)
-
-    // rippleProgress 0→1: a circular pulse wave sweeps from mesh center to edges,
-    // lifting nodes along Z before settling. Linear easing keeps the wave front at constant speed.
-    val rippleProgress = remember { Animatable(0f) }
-
-    CompletionEffect(patchingCompleted) {
-        coroutineScope.launch {
-            rippleProgress.snapTo(0f)
-            rippleProgress.animateTo(
-                targetValue   = 1f,
-                animationSpec = tween(durationMillis = 1200, easing = LinearEasing)
-            )
-            // Smooth return - ripple amplitude decays back to zero
-            rippleProgress.animateTo(
-                targetValue   = 0f,
-                animationSpec = tween(durationMillis = 500, easing = FastOutSlowInEasing)
-            )
-        }
-    }
+    // time accumulates in ms - same effective period as the original 20 000 ms half-cycle
+    val time = rememberAnimatedTime()
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val width  = size.width
         val height = size.height
         val tiltX  = parallaxState.tiltX.value
         val tiltY  = parallaxState.tiltY.value
-        val rp     = rippleProgress.value
 
         val rows = 12
         val cols = 12
@@ -88,7 +59,7 @@ fun MeshBackground(
         val gridTilt = 10f
 
         // Map accumulated time → [0, PI] with a 20 000 ms period and smooth reverse.
-        // This mirrors the original RepeatMode.Reverse tween exactly at speed 1x.
+        // This mirrors the original RepeatMode.Reverse tween exactly.
         val t = (time.value % 40000f).let { raw ->
             if (raw < 20000f) raw * PI.toFloat() / 20000f          // forward
             else (40000f - raw) * PI.toFloat() / 20000f            // reverse
@@ -107,20 +78,7 @@ fun MeshBackground(
             val x = node.baseX + node.offsetX * sin(t * xFreq + xPhase)
             val y = node.baseY + node.offsetY * cos(t * yFreq + yPhase)
 
-            // Ripple: a circular wave front sweeps from center (0.5, 0.5).
-            // Wave front travels at 1.6 units/sec; width = 0.25 units.
-            val distFromCentre = sqrt(
-                (node.baseX - 0.5f) * (node.baseX - 0.5f) +
-                        (node.baseY - 0.5f) * (node.baseY - 0.5f)
-            ) * sqrt(2f)
-            val waveFront  = rp * 1.6f
-            val waveWidth  = 0.25f
-            val localPhase = (waveFront - distFromCentre) / waveWidth
-            val rippleZ    = if (rp > 0f && localPhase in 0f..1f)
-                sin(localPhase * PI.toFloat()) * 0.35f * (1f - rp * 0.5f)
-            else 0f
-
-            val z = node.zAmplitude * sin(t * zFreq + zPhase) + rippleZ
+            val z = node.zAmplitude * sin(t * zFreq + zPhase)
 
             // Normalize coordinates
             val normalizedX = (x - 0.5f) * 3.8f

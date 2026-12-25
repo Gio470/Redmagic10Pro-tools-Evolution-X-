@@ -58,7 +58,8 @@ object HardwareScreenPolicy {
             "Blocked fan while screen is off: reason=$reason tempF=$tempF"
         )
 
-        HardwareController.enableFan(false)
+        // The level too: left as it was, the fan reads as switched off by hand.
+        HardwareController.setFanLevel(0)
 
         return true
     }

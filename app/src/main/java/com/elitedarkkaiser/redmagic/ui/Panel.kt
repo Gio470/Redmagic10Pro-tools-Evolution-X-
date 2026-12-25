@@ -25,6 +25,13 @@ class Panel internal constructor(
     /** Gone without closing: its page was swapped for a new one in place (see PageHost.replace). */
     internal fun discard() { gone = true }
 
+    /** Closed by another page being opened in its place (see PageHost.swap). */
+    internal fun leave() {
+        if (gone) return
+        gone = true
+        onDismiss?.invoke()
+    }
+
     private fun close(cancelled: Boolean) {
         if (gone) return
         gone = true

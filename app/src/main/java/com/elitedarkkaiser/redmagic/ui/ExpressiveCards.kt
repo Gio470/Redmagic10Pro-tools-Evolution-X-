@@ -26,6 +26,8 @@ import androidx.core.graphics.ColorUtils
 import androidx.dynamicanimation.animation.FloatPropertyCompat
 import androidx.dynamicanimation.animation.SpringAnimation
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.elitedarkkaiser.redmagic.ui.glassbar.HoldGesture
+import com.elitedarkkaiser.redmagic.ui.glassbar.activity
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -59,12 +61,12 @@ enum class CardShape(private val lobes: Int, private val depth: Float) {
         private const val STEPS = 120
         private const val TWO_PI = (2 * PI).toFloat()
 
-        /** Writes [from] morphed [f] of the way to [to] into [path]; [f] may overshoot. */
+        /** Writes [from] morphed [f] of the way to [to] into [path], in [steps] lines; [f] may overshoot. */
         fun outline(path: Path, cx: Float, cy: Float, r: Float, from: CardShape, to: CardShape,
-            f: Float, rotation: Float) {
+            f: Float, rotation: Float, steps: Int = STEPS) {
             path.rewind()
-            for (i in 0..STEPS) {
-                val theta = i.toFloat() / STEPS * TWO_PI
+            for (i in 0..steps) {
+                val theta = i.toFloat() / steps * TWO_PI
                 val a = from.radius(theta)
                 val radius = r * (a + (to.radius(theta) - a) * f)
                 val x = cx + radius * cos(theta + rotation)
@@ -102,7 +104,10 @@ class ShapeIcon(
 
     /** 0 is the off circle, 1 the on shape; a spring may carry it a little past either. */
     private var morph = 0f
-    private val spring = SpringAnimation(this, MORPH, 0f)
+    private val spring = SpringAnimation(this, MORPH, 0f).apply {
+        // Its own idea of too little to see is a pixel, which is the whole way here.
+        setMinimumVisibleChange(androidx.dynamicanimation.animation.DynamicAnimation.MIN_VISIBLE_CHANGE_SCALE)
+    }
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -148,7 +153,7 @@ class ShapeIcon(
 }
 
 /**
- * A glyph on a filled expressive shape: the leading icon of rows, blocks and page headers, drawn
+ * A glyph on a filled expressive shape: the leading icon of rows and blocks, drawn
  * the way the Home, Hardware and Software cards draw theirs.
  */
 @SuppressLint("ViewConstructor")
@@ -229,10 +234,17 @@ class WavyBar(context: Context) : View(context) {
 
     override fun onAttachedToWindow() { super.onAttachedToWindow(); syncDrift() }
     override fun onDetachedFromWindow() { drift.cancel(); super.onDetachedFromWindow() }
-    override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); syncDrift() }
+
+    /** Unlike isShown, false too when the app itself is out of sight. */
+    private var onScreen = false
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        onScreen = isVisible
+        syncDrift()
+    }
 
     private fun syncDrift() {
-        val run = moving && isAttachedToWindow && isShown && ValueAnimator.areAnimatorsEnabled()
+        val run = moving && isAttachedToWindow && onScreen && ValueAnimator.areAnimatorsEnabled()
         if (run && !drift.isStarted) drift.start() else if (!run && drift.isStarted) drift.cancel()
     }
 
@@ -402,11 +414,20 @@ class ExpressiveCard(
         surface.setOnClickListener {
             UiHaptics.perform(it, UiHaptics.Kind.TAP)
             UiSounds.play(context, UiSounds.Sound.CLICK)
-            item.onClick?.invoke()
+            PageHost.openFrom(item)
         }
+        val hold = HoldGesture(this) { PageControls.holdActions(context.activity(), item, ::switchTo) }
         MotionPrefs.bindScalePress(surface, target = this, baseScale = PRESSED_SCALE,
-            claim = { !surface.isClickable })
+            claim = { !surface.isClickable }, first = hold::onTouch)
         render(animate = false)
+    }
+
+    /** What a finger on the card's own switch does, from the menu that holding the card opens. */
+    private fun switchTo(on: Boolean) {
+        val master = master ?: return
+        if (master.enabled() && master.read() != on) master.write(on)
+        mirror?.let { bindMirror(it, master) }
+        render(animate = true)
     }
 
     /** Re-reads the feature: on or off, what it is doing, and the extra's live values. */
@@ -478,7 +499,13 @@ class ExpressiveCard(
         super.onAttachedToWindow()
         if (mirror != null) viewTreeObserver.addOnPreDrawListener(watch)
         render(animate = false)
-        postDelayed(ticker, TICK_MS)
+    }
+
+    /** Called on attach too, and when the app is left or come back to. */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        removeCallbacks(ticker)
+        if (visibility == VISIBLE) post(ticker)
     }
 
     override fun onDetachedFromWindow() {
@@ -507,9 +534,8 @@ class ExpressiveCard(
 
 /** Small building blocks for the cards' extras. */
 object CardExtras {
-    /** A tonal chip: an optional dot or glyph, then a few words. */
-    fun chip(context: Context, text: String, dot: Int? = null, glyph: String? = null,
-        background: Int? = null): LinearLayout {
+    /** A tonal chip: an optional glyph, then a few words. */
+    fun chip(context: Context, text: String, glyph: String? = null): LinearLayout {
         val m3 = M3(context)
         return LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -518,12 +544,8 @@ object CardExtras {
             minimumHeight = m3.dp(32)
             this.background = GradientDrawable().apply {
                 cornerRadius = m3.dpF(16f)
-                setColor(background ?: m3.surfaceContainerHighest)
+                setColor(m3.surfaceContainerHighest)
             }
-            if (dot != null) addView(View(context).apply {
-                this.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(dot) }
-                tag = TAG_DOT
-            }, LinearLayout.LayoutParams(m3.dp(12), m3.dp(12)).apply { marginEnd = m3.dp(7) })
             if (glyph != null) addView(TextView(context).apply {
                 this.text = glyph
                 m3.styleGlyph(this, 12f, m3.primary)
@@ -599,5 +621,4 @@ object CardExtras {
     fun setTileLine(tile: View, text: String) = setChipText(tile, text)
 
     private const val TAG_TEXT = "card_extra_text"
-    private const val TAG_DOT = "card_extra_dot"
 }

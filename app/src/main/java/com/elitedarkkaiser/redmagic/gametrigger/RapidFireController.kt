@@ -44,7 +44,7 @@ internal class RapidFireController(
         var failure: Throwable? = null
         sessions.indices.forEach { side ->
             runCatching { stop(side) }.onFailure { error ->
-                if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error)
+                if (failure == null) failure = error else if (failure !== error) failure.addSuppressed(error)
             }
         }
         failure?.let { throw it }

@@ -23,26 +23,27 @@ class LightingControlsTest {
         var logo = false
         var triggers = false
         var opened = ""
+        val container = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         val deps = LightingTabDeps(
-            scrollTabContainer = { LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL } },
+            scrollTabContainer = { container },
             getFanLedEnabled = { fan }, setFanLedEnabled = { fan = it },
             getLogoLedEnabled = { logo }, setLogoLedEnabled = { logo = it },
             getShoulderLedEnabled = { triggers }, setShoulderLedEnabled = { triggers = it },
             showFanLedDialog = { opened = "fan" }, showLogoLedDialog = { opened = "logo" },
             showShoulderLedDialog = { opened = "triggers" },
-            getGameModeEnabled = { game }, setGameModeEnabled = { game = it },
+            getGameModeEnabled = { game }, setGameModeEnabled = { on, _ -> game = on },
             showGameModeAppPicker = {}, gameModeEditor = { LinearLayout(activity) }, gameModeAppsSummary = { "No apps selected" },
             getChargingLedEnabled = { charging }, setChargingLedEnabled = { charging = it },
             chargingEditor = { LinearLayout(activity) },
-            getCallLightingEnabled = { calls }, setCallLightingEnabled = { calls = it },
+            getCallLightingEnabled = { calls }, setCallLightingEnabled = { on, _ -> calls = on },
             getPauseFanDuringCalls = { false }, setPauseFanDuringCalls = {},
             callLightingEditor = { LinearLayout(activity) }
         )
-        val result = LightingTabUi.create(activity, deps)
-        val sections = (0 until result.view.childCount).map { result.view.getChildAt(it) }
+        val lights = LightingTabUi.create(activity, deps)
+        val sections = (0 until container.childCount).map { container.getChildAt(it) }
             .filterIsInstance<SwitchSection>()
         assertEquals(listOf("Game Mode", "Call lighting", "Charging"), sections.map { it.title })
-        val cards = result.lightCards + sections.map { SectionPages.item(activity, SectionPages.entry(it)) }
+        val cards = lights + sections.map { SectionPages.item(activity, SectionPages.entry(it)) }
         assertEquals(listOf("Fan LED", "Logo LED", "Trigger LED", "Game Mode", "Call lighting", "Charging"), cards.map { it.title })
         assertTrue(cards.all { it.master != null })
         assertTrue(cards.all { it.onClick != null })

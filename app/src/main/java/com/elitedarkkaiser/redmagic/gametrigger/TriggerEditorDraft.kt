@@ -70,7 +70,7 @@ class TriggerEditorDraft(initial: NativeTgkProfile, orientation: NativeTgkOrient
     }
     fun nudge(left: Boolean, dx: Int, dy: Int) {
         val rect = (if (left) mapping?.left else mapping?.right) ?: return
-        move(left, (rect.left + rect.right) / 2 + dx, (rect.top + rect.bottom) / 2 + dy)
+        move(left, (rect.left + rect.right) / 2 + dx, (rect.top + rect.bottom) / 2 + dy, gestureMove = true)
     }
     fun swap() { mapping?.let { change(profile.withMapping(orientation, it.copy(left = it.right, right = it.left))) } }
     fun align() {

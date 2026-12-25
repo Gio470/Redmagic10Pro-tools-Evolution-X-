@@ -1,0 +1,3 @@
+com.elitedarkkaiser.redmagic.xposed.WindowModHooks
+com.elitedarkkaiser.redmagic.xposed.GameAssistHooks
+com.elitedarkkaiser.redmagic.xposed.SoftwareControlsHooks

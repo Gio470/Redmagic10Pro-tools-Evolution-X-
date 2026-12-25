@@ -7,13 +7,13 @@ import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** What the quick controls notification sends when it is tapped, or swiped away. */
+/** What the notification sends when one of its controls is tapped, or it is swiped away. */
 class QuickControlsReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent?) {
         val app = context.applicationContext
         when (intent?.action) {
-            QuickControls.ACTION_DISMISSED -> QuickControls.onDismissed(app)
+            QuickControls.ACTION_DISMISSED -> AppNotice.onDismissed(app)
 
             QuickControls.ACTION_SET -> {
                 val group = intent.getStringExtra(QuickControls.EXTRA_GROUP)

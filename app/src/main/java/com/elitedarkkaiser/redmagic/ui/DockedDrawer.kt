@@ -5,9 +5,6 @@
  */
 package com.elitedarkkaiser.redmagic.ui
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
@@ -67,6 +64,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.elitedarkkaiser.redmagic.ui.glassbar.activity
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -277,10 +275,4 @@ private fun Modifier.sheetBorder(color: Color, shape: Shape): Modifier = drawWit
         drawContent()
         clipRect(bottom = size.height - stroke) { drawPath(path, color, style = Stroke(stroke)) }
     }
-}
-
-private tailrec fun Context.activity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.activity()
-    else -> null
 }

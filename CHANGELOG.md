@@ -1,5 +1,72 @@
 # Changelog
 
+## 3.0.0 (2026-12-24)
+
+### New
+
+- **New Home**: the 3D phone fills the page with a label on each part: temperature, fan, Magic Key,
+  trigger lights and logo light. Set the fan and switch the lights right there.
+- **Quick menu** on Home: a round plus button for the lights, the fan, performance mode and Game
+  Mode.
+- **RedMagic OS tab**: Floating windows, GameAssist, Volume Step Control and Launcher recents, moved
+  in from Redmagic Control Center. They need LSPosed: turn on Redmagic Tools there, then restart the
+  phone. The tab shows only on RedMagic OS; on other systems the last two are under Software.
+  Settings made in Control Center are taken over once. Then turn Control Center off or uninstall it,
+  as both apps change the same things.
+- **Crosshair**: an aim mark over your games or every app, in eight shapes, with colour, size,
+  thickness, opacity and position. It is in the floating trigger mapping menu.
+- **Liquid glass controls**: glass buttons, sliders, tabs and menus through the whole app. They
+  follow the Liquid glass switch and the Glass playground, which has more options.
+- **Any LED colour**: pick your own colour for the fan, logo and trigger lights.
+- **Five phone finishes** in Settings > 3D phone: Lightspeed, Shadow, Moonlight, Dusk and Golden
+  Saga.
+- **Backup and reset** in Settings: save the settings to a file, restore them, or turn everything
+  off at once. After an uninstall, a small root script undoes most of the app's changes. It is on by
+  default and can be switched off there.
+- **Hold a card** that has a switch, then slide to turn it on or off or open its settings.
+
+### Changed
+
+- **One notification** for everything that runs in the background, with quick controls for the fan,
+  performance mode, lights and charge separation. Before, most features had one of their own.
+  Triggers, Call lighting and Charging had none, and now show it while they are on.
+- The Magic Key and game trigger mapping are now turned off in the app, not from the notification.
+- Game Mode turns on Accessibility and Usage access by itself, using root. It needs them to see a
+  game open and close.
+- Game trigger mapping has new pages and a new floating glass menu.
+- The Magic Key page is redesigned.
+- The 3D phone is more detailed and better lit, its fan and lights show through the air duct, and
+  its lights move in step with the real ones.
+- The navigation bar has new animations. Slide a finger over it to switch tabs.
+- The tabs leave the screen as you scroll down and come back as you scroll up. Before, they folded
+  to a button.
+- Settings is now a tab in the floating navigation bar too, in place of its own button.
+- A page whose feature has a switch now has an on/off button beside Back. The three light pages also
+  have buttons to go from one to the next.
+- Fan level has buttons and a level display in place of the slider.
+- The LED brightness slider changes a steady light as you drag.
+- The status chips under the page titles are gone.
+
+### Fixed
+
+- A dimmed light that is already on no longer flashes at full brightness when its colour or animation
+  changes.
+- Background checks no longer pile up when the screen goes off and on, which could warm the phone.
+- The fan's speed no longer stays on screen for minutes after the fan has stopped.
+- Quiet no longer stops the fan.
+- Auto fan, or a level set by hand, comes back after a restart.
+- After a game, the fan goes back to how it was. Before, it was switched off or kept the game's
+  level.
+- Game Mode no longer changes the fan and lights in games while it is switched off.
+- Triggers, Call lighting and Charging are no longer stopped a minute after leaving the app.
+- "Start with the phone" for Triggers works.
+
+### Credits
+
+- The melting glass is from Rahkeen's MaterialGlass (MIT).
+- The floating window fixes are from Gio470's FixRedMagicWindow (GPL-3.0), and the GameAssist tweaks
+  are from khanhnguyen9872's NubiaToolkit (Apache 2.0).
+
 ## 2.3.0 (2026-12-13)
 
 ### New

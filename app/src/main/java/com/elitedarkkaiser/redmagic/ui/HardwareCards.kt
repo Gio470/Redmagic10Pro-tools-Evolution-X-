@@ -16,12 +16,11 @@ import com.elitedarkkaiser.redmagic.savedFanLedStateStorage
 import com.elitedarkkaiser.redmagic.savedLogoLedStateStorage
 import com.elitedarkkaiser.redmagic.savedMagicKeyAppPackageStorage
 import com.elitedarkkaiser.redmagic.savedShoulderLedStateStorage
-import com.elitedarkkaiser.redmagic.selectedCurveStorage
 import com.elitedarkkaiser.redmagic.state.LedState
 
 /**
  * The fan readings the status poll last made, for the cards: MainActivity's poll writes them, the
- * Hardware tab's Fan card and chips read them. Null until the first reading lands.
+ * Hardware tab's Fan card reads them. Null until the first reading lands.
  */
 object LiveHardware {
     @Volatile var rpm: Int? = null
@@ -33,11 +32,16 @@ object LiveHardware {
     @Volatile var fanOn: Boolean = false
         private set
 
+    /** Whether a reading has landed: until then the fan's two are made up. */
+    @Volatile var read = false
+        private set
+
     fun update(rpm: Int?, temperature: String?, fanLevel: Int, fanOn: Boolean) {
         if (rpm != null) this.rpm = rpm
         if (temperature != null) this.temperature = temperature
         this.fanLevel = fanLevel
         this.fanOn = fanOn
+        read = true
         com.elitedarkkaiser.redmagic.ui.phone3d.PhoneLive.fanRead(fanOn, fanLevel, this.rpm)
     }
 
@@ -54,7 +58,8 @@ object HardwareCards {
     fun decorate(activity: Activity, item: IconifyGrid.Item): IconifyGrid.Item = when (item.title) {
         "Fan" -> item.copy(group = "Cooling", order = 0, hero = true, shape = CardShape.COOKIE_12,
             status = { fanStatus(activity) }, extra = { fanExtra(it) },
-            master = item.master?.let { DevicePartsUi.fanMaster(activity, it) })
+            master = item.master?.let { DevicePartsUi.fanMaster(activity, it) },
+            pageMaster = item.master?.let { DevicePartsUi.manualFanMaster(activity, it) })
 
         "Game Mode" -> item.copy(group = "Gaming", order = 10, shape = CardShape.SOFT_BURST, tertiary = true,
             status = {
@@ -104,12 +109,6 @@ object HardwareCards {
 
     fun additional(activity: Activity): List<IconifyGrid.Item> = DevicePartsUi.hardwareCards(activity)
 
-    /** The Hardware tab's chips after "N of M on": temperature and fan speed. */
-    fun chips(): List<IconifyGrid.Chip> = listOf(
-        IconifyGrid.Chip(Icons.TEMPERATURE) { LiveHardware.temperature },
-        IconifyGrid.Chip(Icons.FAN) { LiveHardware.rpmText() }
-    )
-
     // ---- statuses ----------------------------------------------------------------------------
 
     private fun fanStatus(context: Context): String =
@@ -120,16 +119,11 @@ object HardwareCards {
              com.elitedarkkaiser.redmagic.parts.PartsPrefs.bool(context, com.elitedarkkaiser.redmagic.parts.PartsPrefs.FAST))) {
             "Automatic cooling · idle"
         } else if (isAutoFanEnabledStorage(context)) {
-            "Automatic · ${selectedCurveStorage(context).replaceFirstChar { it.uppercase() }} curve"
+            "Automatic"
         } else {
             val level = LiveHardware.fanLevel
             if (level > 0) "Level $level of $MAX_FAN_LEVEL" else "Manual"
         }
-
-    private val MAGIC_KEY_MODES = mapOf(
-        "Camera" to "Camera", "GameSpace" to "Game Space", "Sound Mode" to "Sound mode",
-        "Flashlight" to "Flashlight", "Voice Recorder" to "Voice recorder", "Performance mode" to "Performance mode"
-    )
 
     private fun magicKeyStatus(context: Context): String {
         val mode = MasterSwitches.lastMagicKeyMode(context)
@@ -143,7 +137,7 @@ object HardwareCards {
             }
             return if (app != null) "Opens $app" else "Launch an app"
         }
-        return MAGIC_KEY_MODES[mode] ?: mode
+        return MagicKeyUi.Action.entries.firstOrNull { it.mode == mode }?.title ?: mode
     }
 
     private fun action(value: String): String =
@@ -156,27 +150,25 @@ object HardwareCards {
     private fun callStatus(context: Context): String {
         val fan = CallLightingState.readLed(context, CallLightingState.INCOMING_FAN_ENABLED_KEY,
             CallLightingState.INCOMING_FAN_EFFECT_KEY, CallLightingState.INCOMING_FAN_COLOR_KEY,
-            false, "flashing", 5)
+            "flashing", 5)
         val logo = CallLightingState.readLed(context, CallLightingState.INCOMING_LOGO_ENABLED_KEY,
             CallLightingState.INCOMING_LOGO_EFFECT_KEY, CallLightingState.INCOMING_LOGO_COLOR_KEY,
-            false, "flashing", 1)
+            "flashing", 1)
         val triggers = CallLightingState.readLed(context, CallLightingState.INCOMING_SHOULDER_ENABLED_KEY,
             CallLightingState.INCOMING_SHOULDER_EFFECT_KEY, CallLightingState.INCOMING_SHOULDER_COLOR_KEY,
-            false, "flashing", 8)
+            "flashing", 8)
         return firstLit(fan, logo, triggers)?.let { "Ringing · $it" } ?: "No lights set"
     }
 
     private fun chargingStatus(context: Context): String {
         fun read(enabled: String, effect: String, color: String, default: Int) =
-            ChargingLedState.readProfile(context, enabled, effect, color, true, "steady", default)
-                .let { LedState(enabled = it.enabled, effect = it.effect, color = it.color) }
+            CallLightingState.readLed(context, enabled, effect, color, "steady", default)
         val fan = read(ChargingLedState.FAN_ENABLED_KEY, ChargingLedState.FAN_EFFECT_KEY,
             ChargingLedState.FAN_COLOR_KEY, 5)
         val logo = read(ChargingLedState.LOGO_ENABLED_KEY, ChargingLedState.LOGO_EFFECT_KEY,
             ChargingLedState.LOGO_COLOR_KEY, 1)
-        val triggers = ChargingLedState.readProfile(context, ChargingLedState.SHOULDER_ENABLED_KEY,
-            ChargingLedState.SHOULDER_EFFECT_KEY, ChargingLedState.SHOULDER_COLOR_KEY, false, "breathe", 8)
-            .let { LedState(enabled = it.enabled, effect = it.effect, color = it.color) }
+        val triggers = CallLightingState.readLed(context, ChargingLedState.SHOULDER_ENABLED_KEY,
+            ChargingLedState.SHOULDER_EFFECT_KEY, ChargingLedState.SHOULDER_COLOR_KEY, "breathe", 8)
         return firstLit(fan, logo, triggers) ?: "No lights set"
     }
 

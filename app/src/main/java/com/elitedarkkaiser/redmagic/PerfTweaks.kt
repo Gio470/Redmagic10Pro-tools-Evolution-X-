@@ -64,7 +64,7 @@ object PerfTweaks {
      *
      * [onStep] is called on this thread, the one the clean is running on.
      */
-    fun cleanCache(onStep: (index: Int, total: Int, label: String) -> Unit = { _, _, _ -> }): Boolean {
+    fun cleanCache(onStep: (index: Int, total: Int, label: String) -> Unit): Boolean {
         val script = buildString {
             cleanSteps.forEachIndexed { index, step ->
                 append("echo '").append(STEP_MARK).append(index).append("'\n")
@@ -149,7 +149,7 @@ object PerfTweaks {
         PerfTweaksPrefs.gmsAppliedBoot(context) != bootCount(context)
 
     /** Android's own count of how many times the phone has started: one number per boot. */
-    private fun bootCount(context: Context): Int =
+    internal fun bootCount(context: Context): Int =
         Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0)
 
     /**
@@ -164,54 +164,25 @@ object PerfTweaks {
         if (packages.isEmpty()) return true
 
         val script = buildString {
-            packages.forEach { gms ->
-                if (everything) appendLasting(gms, on)
-
-                if (on) {
-                    if (everything) append("am force-stop $gms; am kill $gms; am kill-all $gms\n")
-                    append("dumpsys deviceidle whitelist -$gms\n")
-                    append("dumpsys deviceidle sys-whitelist -$gms\n")
-                    // Hibernating a package stops it, so it goes with the stop above.
-                    if (everything) append("cmd app_hibernation set-state $gms true\n")
-                    append("am set-inactive --user 0 $gms true\n")
-                    append("am set-standby-bucket --user 0 $gms restricted\n")
-                    append("am set-bg-restriction-level --user 0 $gms hibernation\n")
-                    append("cmd connectivity set-background-networking-enabled-for-uid $gms false\n")
-                    append("cmd netpolicy remove restrict-background-whitelist $gms\n")
-                    append("cmd netpolicy add restrict-background-blacklist $gms\n")
-                    append("cmd netpolicy remove app-idle-whitelist $gms\n")
-                    append("cmd connectivity set-package-networking-enabled false $gms\n")
-                } else {
-                    append("dumpsys deviceidle whitelist +$gms\n")
-                    append("dumpsys deviceidle sys-whitelist +$gms\n")
-                    append("cmd app_hibernation set-state $gms false\n")
-                    append("am set-inactive --user 0 $gms false\n")
-                    append("am set-standby-bucket --user 0 $gms active\n")
-                    append("am set-bg-restriction-level --user 0 $gms none\n")
-                    append("cmd connectivity set-background-networking-enabled-for-uid $gms true\n")
-                    append("cmd netpolicy remove restrict-background-blacklist $gms\n")
-                    append("cmd netpolicy add app-idle-whitelist $gms\n")
-                    append("cmd connectivity set-package-networking-enabled true $gms\n")
+            if (on && everything) {
+                // Written down first, for the switch and for an uninstall to go back by. What the
+                // settings were can only be read before this has been on.
+                append(UninstallCleanup.write(UninstallCleanup.Note.GMS, buildString { appendPackages(packages, on = false, everything = true) }))
+                append('\n')
+                if (!PerfTweaksPrefs.getBoolean(context, PerfTweaksPrefs.KEY_GMS_OPTIMIZER)) {
+                    append(UninstallCleanup.writeSettings(UninstallCleanup.Note.GMS_SETTINGS, gmsSettings.map { it.table to it.key }))
+                    append('\n')
                 }
             }
-
+            appendPackages(packages, on, everything)
             if (everything) {
                 if (on) {
-                    append("settings put global gms_checkin_timeout_min 120\n")
-                    append("settings put secure assistant 0\n")
-                    append("settings put secure smartspace 0\n")
-                    append("settings put global google_core_control 0\n")
-                    append("settings put global hotword_detection_enabled 0\n")
-                    append("settings put secure systemui.google.opa_enabled 0\n")
-                    append("settings put secure adaptive_connectivity_enabled 0\n")
+                    gmsSettings.forEach { append("settings put ${it.table} ${it.key} ${it.whenOn}\n") }
                 } else {
-                    append("settings delete global gms_checkin_timeout_min\n")
-                    append("settings put secure assistant 1\n")
-                    append("settings put secure smartspace 1\n")
-                    append("settings put global google_core_control 1\n")
-                    append("settings put global hotword_detection_enabled 1\n")
-                    append("settings put secure systemui.google.opa_enabled 1\n")
-                    append("settings put secure adaptive_connectivity_enabled 1\n")
+                    val note = UninstallCleanup.Note.GMS_SETTINGS
+                    append("if [ -f ${note.path} ]; then sh ${note.path}; else\n").append(settingsUndo()).append("fi\n")
+                    append(UninstallCleanup.forget(note)).append('\n')
+                    append(UninstallCleanup.forget(UninstallCleanup.Note.GMS)).append('\n')
                 }
             }
             // What the shell reports is whether it ran, not whether the last of these happened to
@@ -219,6 +190,63 @@ object PerfTweaks {
             append("true\n")
         }
         return RootShell.exec(script)
+    }
+
+    /** One of the system settings the optimizer changes. [whenOff] of null is taken out again. */
+    private class GmsSetting(val table: String, val key: String, val whenOn: String, val whenOff: String?)
+
+    private val gmsSettings = listOf(
+        GmsSetting("global", "gms_checkin_timeout_min", "120", null),
+        // Holds the name of the assistant app, so there is no value of this app's own to put back.
+        GmsSetting("secure", "assistant", "0", null),
+        GmsSetting("secure", "smartspace", "0", "1"),
+        GmsSetting("global", "google_core_control", "0", "1"),
+        GmsSetting("global", "hotword_detection_enabled", "0", "1"),
+        GmsSetting("secure", "systemui.google.opa_enabled", "0", "1"),
+        GmsSetting("secure", "adaptive_connectivity_enabled", "0", "1")
+    )
+
+    /** Commands that put the settings back to their usual values, for where what they were is not known. */
+    fun settingsUndo(): String = gmsSettings.joinToString("") {
+        if (it.whenOff == null) "settings delete ${it.table} ${it.key}\n"
+        else "settings put ${it.table} ${it.key} ${it.whenOff}\n"
+    }
+
+    /** Commands that lift the restrictions on each package, or null if there are none. Blocking. */
+    fun undoScript(context: Context): String? = gmsPackages(context).takeIf { it.isNotEmpty() }
+        ?.let { packages -> buildString { appendPackages(packages, on = false, everything = true) } }
+
+    private fun StringBuilder.appendPackages(packages: List<String>, on: Boolean, everything: Boolean) {
+        packages.forEach { gms ->
+            if (everything) appendLasting(gms, on)
+
+            if (on) {
+                if (everything) append("am force-stop $gms; am kill $gms; am kill-all $gms\n")
+                append("dumpsys deviceidle whitelist -$gms\n")
+                append("dumpsys deviceidle sys-whitelist -$gms\n")
+                // Hibernating a package stops it, so it goes with the stop above.
+                if (everything) append("cmd app_hibernation set-state $gms true\n")
+                append("am set-inactive --user 0 $gms true\n")
+                append("am set-standby-bucket --user 0 $gms restricted\n")
+                append("am set-bg-restriction-level --user 0 $gms hibernation\n")
+                append("cmd connectivity set-background-networking-enabled-for-uid $gms false\n")
+                append("cmd netpolicy remove restrict-background-whitelist $gms\n")
+                append("cmd netpolicy add restrict-background-blacklist $gms\n")
+                append("cmd netpolicy remove app-idle-whitelist $gms\n")
+                append("cmd connectivity set-package-networking-enabled false $gms\n")
+            } else {
+                append("dumpsys deviceidle whitelist +$gms\n")
+                append("dumpsys deviceidle sys-whitelist +$gms\n")
+                append("cmd app_hibernation set-state $gms false\n")
+                append("am set-inactive --user 0 $gms false\n")
+                append("am set-standby-bucket --user 0 $gms active\n")
+                append("am set-bg-restriction-level --user 0 $gms none\n")
+                append("cmd connectivity set-background-networking-enabled-for-uid $gms true\n")
+                append("cmd netpolicy remove restrict-background-blacklist $gms\n")
+                append("cmd netpolicy add app-idle-whitelist $gms\n")
+                append("cmd connectivity set-package-networking-enabled true $gms\n")
+            }
+        }
     }
 
     /**

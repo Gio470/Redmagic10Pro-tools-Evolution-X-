@@ -15,17 +15,21 @@ import com.elitedarkkaiser.redmagic.ui.M3
 /** The 3D phone, ready to go on a screen. Each of these is null on a phone that cannot draw it. */
 internal object PhoneHero {
     /** The phone in a window of its own, for a card that has something to say beside it. */
-    class Stage(val view: View, val phone: PhoneView)
+    private class Stage(val view: View, val phone: PhoneView)
 
-    /**
-     * A tap steps through [shots], resting in the first; [follow] has the phone turn by itself to
-     * whatever is switched.
-     */
-    fun stage(context: Context, shots: List<PhoneScene.Shot>, follow: Boolean = false): Stage? {
+    /** Home's: the phone on the page itself, saying where its parts are for labels to be joined to. */
+    fun labelled(context: Context): PhoneView? {
+        if (!supported(context)) return null
+        PhoneLive.seed(context)
+        return PhoneView(context, listOf(PhoneScene.Shot.PARTS)).apply { scene.pointing = true }
+    }
+
+    /** A tap steps through [shots], resting in the first. */
+    private fun stage(context: Context, shots: List<PhoneScene.Shot>): Stage? {
         if (!supported(context)) return null
         PhoneLive.seed(context)
         val m3 = M3(context)
-        val phone = PhoneView(context, shots).apply { scene.follow = follow }
+        val phone = PhoneView(context, shots)
         val window = FrameLayout(context).apply {
             background = m3.surfaceShape(wellFill(m3), STAGE_CORNER_DP)
             // A close view runs off the window's edges, and has to be cut to its corners.
@@ -66,6 +70,15 @@ internal object PhoneHero {
         return Preview(card(context, phone, 184), phone)
     }
 
+    /** Settings' own: the whole phone, in the finish that is chosen beside it. */
+    fun showcase(context: Context): View? {
+        if (!supported(context)) return null
+        PhoneLive.seed(context)
+        return card(context, PhoneView(context, listOf(
+            PhoneScene.Shot.OVERVIEW, PhoneScene.Shot.LOGO, PhoneScene.Shot.FRONT,
+        )), 300)
+    }
+
     /**
      * A lighting profile's page's: the whole phone lit as the profile has it, whether or not the
      * profile is in use, beside what each of its lights is set to.
@@ -88,7 +101,7 @@ internal object PhoneHero {
         )) ?: return null
         val m3 = M3(context)
         // A line that is tapped turns the phone to its light.
-        val legend = PhoneLegend(context, stage.phone.scene, stacked = true) { shot ->
+        val legend = PhoneLegend(context, stage.phone.scene) { shot ->
             stage.phone.scene.look(shot)
             stage.phone.refresh()
         }
@@ -145,7 +158,7 @@ internal object PhoneHero {
     private const val STAGE_CORNER_DP = 16
 
     /** OpenGL ES 3 is what the renderer is written for. */
-    private fun supported(context: Context): Boolean {
+    fun supported(context: Context): Boolean {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         return (manager?.deviceConfigurationInfo?.reqGlEsVersion ?: 0) >= 0x30000
     }

@@ -1,76 +1,157 @@
 package com.elitedarkkaiser.redmagic
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
-import android.os.Build
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 
 class AutoFanService : Service() {
 
     companion object {
-        private const val CHANNEL_ID = "auto_fan_service_channel"
-        private const val NOTIF_ID = 1101
         private const val HOT_POLL_MS = 15000L
         private const val COOL_POLL_MS = 60000L
         private const val HOT_TEMP_THRESHOLD_F = 95f
         private const val HYSTERESIS_F = 5f
+
+        /** Whether it is up, for whoever would start it only if it is not. */
+        @Volatile var running = false
+            private set
+
+        /** Something else has set the fan: the level last set here no longer says what it is at. */
+        @Volatile var fanMoved = false
+
+        /** Told each time this has changed the fan's level. */
+        @Volatile var onLevelSet: (() -> Unit)? = null
+
+        private const val ACTION_LOOK = "com.elitedarkkaiser.redmagic.AUTO_FAN_LOOK"
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private var refused = false
     private var lastAppliedLevel = -1
-    private var lastNotificationText: String? = null
 
     private val loop = object : Runnable {
         override fun run() {
             val tempF = HardwareController.readTemperatureF()
+            AppNotice.fanTemperature(this@AutoFanService, tempF?.let { (it - 32f) * 5f / 9f })
+            if (fanMoved) {
+                fanMoved = false
+                lastAppliedLevel = -1
+            }
+            // The call has it stopped, and has this look again once it is over.
+            if (CallLightingState.fanPaused(this@AutoFanService)) {
+                lastAppliedLevel = 0
+                lookAgainIn(COOL_POLL_MS)
+                return
+            }
+            // A game's own level is not to be lowered by this, only raised, and off stays off.
+            val held = GameModeService.heldFanLevel
             val nextLevel = chooseStableFanLevel(tempF, lastAppliedLevel)
+                ?.let { if (held < 0) 0 else maxOf(it, held) }
 
             if (!HardwareScreenPolicy.isScreenInteractive(this@AutoFanService)) {
                 if (HardwareScreenPolicy.coolingShouldStopWhileScreenOff(tempF)) {
-                    HardwareController.enableFan(false)
+                    // The level too: left as it was, the fan reads as switched off by hand.
+                    HardwareController.setFanLevel(0)
                     lastAppliedLevel = 0
-                    updateNotification(tempF, lastAppliedLevel)
-                    handler.postDelayed(this, COOL_POLL_MS)
+                    lookAgainIn(COOL_POLL_MS)
                     return
                 }
             }
 
             if (nextLevel != null && (nextLevel != lastAppliedLevel || com.elitedarkkaiser.redmagic.parts.CoolingOverrides.floor > 0)) {
                 if (HardwareScreenPolicy.blockCoolingWhileScreenOffUnlessHot(this@AutoFanService, "auto-fan-screen-off")) {
-                    updateNotification(tempF, lastAppliedLevel)
-                    handler.postDelayed(this, COOL_POLL_MS)
+                    // Which has switched the fan off, so it has to be set again to run.
+                    lastAppliedLevel = 0
+                    lookAgainIn(COOL_POLL_MS)
                     return
                 }
                 HardwareController.setFanLevel(nextLevel)
+                val changed = nextLevel != lastAppliedLevel
                 lastAppliedLevel = nextLevel
+                if (changed) runCatching { onLevelSet?.invoke() }
             }
 
-            updateNotification(tempF, lastAppliedLevel)
             val nextDelay = if ((tempF ?: 0f) >= HOT_TEMP_THRESHOLD_F) HOT_POLL_MS else COOL_POLL_MS
-            handler.postDelayed(this, nextDelay)
+            lookAgainIn(nextDelay)
+        }
+    }
+
+    /** The screen going off or on changes what the fan should do, at once and not at the next look. */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent?) = lookNow()
+    }
+
+    /** For while the phone sleeps, when [handler]'s delays stand still and the fan would run on. */
+    private val wake by lazy {
+        PendingIntent.getService(
+            this, 0, Intent(this, AutoFanService::class.java).setAction(ACTION_LOOK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
+
+    private fun lookNow() {
+        handler.removeCallbacks(loop)
+        loop.run()
+    }
+
+    private fun lookAgainIn(delay: Long) {
+        handler.removeCallbacks(loop)
+        handler.postDelayed(loop, delay)
+        val alarms = getSystemService(AlarmManager::class.java)
+        if (lastAppliedLevel > 0 && !HardwareScreenPolicy.isScreenInteractive(this)) {
+            alarms.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + COOL_POLL_MS, wake
+            )
+        } else {
+            alarms.cancel(wake)
         }
     }
 
     override fun onCreate() {
         super.onCreate()
-        createNotificationChannel()
-        startForeground(NOTIF_ID, buildNotification("Starting automatic fan control..."))
-        val observed = HardwareController.readFanLevel() ?: -1
-        lastAppliedLevel = com.elitedarkkaiser.redmagic.parts.CoolingOverrides.snapshot(observed > 0, observed).second
+        running = true
+        if (!AppNotice.hold(this)) {
+            refused = true
+            return
+        }
+        // The level is written whatever it reads now: a fan that was switched off keeps the level it
+        // had, and taken at its word it would never be switched on again.
+        lastAppliedLevel = -1
+        registerReceiver(screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+        })
         handler.post(loop)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (refused) return START_NOT_STICKY
+        if (intent?.action == ACTION_LOOK) {
+            lookNow()
+        } else {
+            // Chosen again, perhaps after the fan was changed by hand.
+            fanMoved = true
+            handler.removeCallbacks(loop)
+            handler.post(loop)
+        }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        running = false
         handler.removeCallbacks(loop)
+        runCatching { unregisterReceiver(screenReceiver) }
+        getSystemService(AlarmManager::class.java).cancel(wake)
+        AppNotice.fanTemperature(this, null)
+        AppNotice.released(this)
         super.onDestroy()
     }
 
@@ -101,49 +182,5 @@ class AutoFanService : Service() {
         }
 
         return currentLevel
-    }
-
-    private fun updateNotification(tempF: Float?, level: Int?) {
-        val useF = isUseFahrenheitStorage(this)
-        val tempText = TempFormat.formatDisplayTempFromF(tempF, useF)
-        val levelText = if (level != null && level >= 0) "fan level $level" else "fan level unknown"
-
-        val text = "$tempText · $levelText"
-        if (text == lastNotificationText) return
-
-        lastNotificationText = text
-        val notification = buildNotification(text)
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIF_ID, notification)
-    }
-
-    private fun buildNotification(text: String): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            Notification.Builder(this)
-        }
-
-        return builder
-            .setContentTitle("Redmagic Tools")
-            .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_menu_manage)
-            .setOngoing(true)
-            .build()
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Auto Fan Service",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Runs automatic fan control"
-            }
-
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(channel)
-        }
     }
 }

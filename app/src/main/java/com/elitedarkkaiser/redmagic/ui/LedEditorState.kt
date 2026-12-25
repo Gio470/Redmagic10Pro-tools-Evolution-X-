@@ -1,5 +1,6 @@
 package com.elitedarkkaiser.redmagic.ui
 
+import com.elitedarkkaiser.redmagic.LedColor
 import com.elitedarkkaiser.redmagic.state.LedState
 
 /** Normal lights retain their card master; automatic profiles also offer an Off animation. */
@@ -18,7 +19,7 @@ internal class LedEditorState(initial: LedState, private val fan: Boolean,
     fun colour(id: Int) {
         if (allowOff && !state.enabled) return
         change(state.copy(color = id, effect = if (state.effect.startsWith("preset:")) {
-            if (fan && id >= 10) "flow" else "steady"
+            if (fan && id >= 10 && !LedColor.isCustom(id)) "flow" else "steady"
         } else state.effect))
     }
 

@@ -48,7 +48,6 @@ internal class PartsHardware(private val assets: File) : AutoCloseable {
     private fun mark(value: String) { runCatching { chargeMarker.writeText(value) } }
     private val tuning = JSONObject(File(assets, "tuning.json").readText())
     private var namespaceReady = false
-    private var selected = PerformanceProfile.BALANCED
     private var tuned = PerformanceProfile.BALANCED
     var separated = false; private set
     /** How charge separation was applied, or why it was refused, for the diagnostics report. */
@@ -80,7 +79,6 @@ internal class PartsHardware(private val assets: File) : AutoCloseable {
         error("Thermal service did not start; restoring stock settings")
     }
 
-    /** Recover an interrupted previous session before accepting a new requested state. */
     /** Problems found while undoing an earlier session; reported, never fatal to the helper. */
     var recoveryWarnings: List<String> = emptyList(); private set
 
@@ -110,7 +108,7 @@ internal class PartsHardware(private val assets: File) : AutoCloseable {
     fun performance(profile: PerformanceProfile, screenOn: Boolean) {
         var thermalTouched = false
         try {
-            if (profile != selected || (profile != PerformanceProfile.BALANCED && !ownMount())) {
+            if (profile != active || (profile != PerformanceProfile.BALANCED && !ownMount())) {
                 namespace()
                 if (ownMount()) { thermalTouched = true; check(PartsNative.unmountProfile() == 0) { "Could not remove our thermal profile" } }
                 if (profile != PerformanceProfile.BALANCED) {
@@ -129,7 +127,6 @@ internal class PartsHardware(private val assets: File) : AutoCloseable {
                     check(result == 0 && sameFile(source, target)) { "Could not mount the thermal profile ($result)" }
                 }
                 restartThermal()
-                selected = profile
                 active = profile
             }
             val wantedTuning = if (screenOn) profile else PerformanceProfile.BALANCED
@@ -140,7 +137,7 @@ internal class PartsHardware(private val assets: File) : AutoCloseable {
         } catch (e: Throwable) {
             runCatching { if (ownMount()) { PartsNative.unmountProfile(); thermalTouched = true }; if (thermalTouched) restartThermal() }
             runCatching { restoreTuning() }
-            selected = PerformanceProfile.BALANCED; active = selected; tuned = selected
+            active = PerformanceProfile.BALANCED; tuned = active
             throw e
         }
     }
@@ -250,7 +247,6 @@ internal class PartsHardware(private val assets: File) : AutoCloseable {
             chargeDetail = refused.joinToString(" | ")
             error("Charge separation was refused: ${refused.first()}")
         } else if (separated || chargeMarkers.any { it.exists() }) {
-            refusedAt = 0L
             if (chargeViaProperty) runCatching { PartsCommands.run("setprop", SEPARATION_PROPERTY, "0") }
             val node = chargeNode ?: File(DEFAULT_CHARGE_NODE)
             if (!reads(node, "1")) put(node, "1")

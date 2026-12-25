@@ -55,10 +55,10 @@ internal object PermissionRows {
     private class Row(val item: Item, val icon: ShapeIcon, val button: Button, val tick: View) {
         private var shown: Boolean? = null
 
-        /** Shows where things stand. True if that is not what the row showed before. */
-        fun refresh(context: Context, animate: Boolean): Boolean {
+        /** Shows where things stand. */
+        fun refresh(context: Context, animate: Boolean) {
             val now = runCatching { item.granted(context) }.getOrDefault(false)
-            if (now == shown) return false
+            if (now == shown) return
             val first = shown == null
             shown = now
             icon.setOn(now, animate && !first)
@@ -72,7 +72,6 @@ internal object PermissionRows {
                     .setInterpolator(android.view.animation.OvershootInterpolator(2.4f))
                     .start()
             }
-            return !first
         }
     }
 
@@ -119,7 +118,7 @@ internal object PermissionRows {
 
     private val notifications = Item(
         title = "Notifications",
-        reason = "Shows quick controls and running services.",
+        reason = "Shows what is running, with quick controls.",
         glyph = Icons.NOTIFICATION,
         shape = CardShape.COOKIE_9,
         badge = "Recommended",
@@ -184,7 +183,7 @@ internal object PermissionRows {
 
     private val usage = Item(
         title = "Usage access",
-        reason = "Lets Game Mode see which app is open.",
+        reason = "Lets Game Mode see when a game closes.",
         glyph = Icons.USAGE,
         shape = CardShape.PENTAGON,
         tertiary = true,
@@ -206,7 +205,7 @@ internal object PermissionRows {
 
     private val triggers = Item(
         title = "Trigger mapping",
-        reason = "Overlay and accessibility access, for trigger taps in games.",
+        reason = "Overlay and accessibility access, for trigger mapping and Game Mode.",
         glyph = Icons.TRIGGERS,
         shape = CardShape.CLOVER,
         granted = { TriggerSetup.state(it).ready },
@@ -268,17 +267,29 @@ internal object PermissionRows {
     }
 
     /**
-     * The list. [onChanged] is told whenever one of them is granted or taken away, including from
-     * Android's own screens while the list is still showing.
+     * Runs [look] once a second for as long as [list] is on screen. Most of these are given in
+     * Android's own screens, which say nothing to this one when the user comes back from them.
      */
-    fun build(activity: Activity, m3: M3, onChanged: () -> Unit = {}): LinearLayout {
+    private fun lookWhileShown(list: View, look: () -> Unit) {
+        val again = object : Runnable {
+            override fun run() {
+                look()
+                list.postDelayed(this, 1000L)
+            }
+        }
+        list.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { list.postDelayed(again, 1000L) }
+            override fun onViewDetachedFromWindow(v: View) { list.removeCallbacks(again) }
+        })
+    }
+
+    /** The list. */
+    fun build(activity: Activity, m3: M3): LinearLayout {
         val rows = mutableListOf<Row>()
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
 
         fun refresh(animate: Boolean) {
-            var changed = false
-            for (row in rows) if (row.refresh(activity, animate)) changed = true
-            if (changed) onChanged()
+            for (row in rows) row.refresh(activity, animate)
         }
 
         for ((heading, items) in sections) {
@@ -321,34 +332,20 @@ internal object PermissionRows {
         }
         m3.connectRows(list)
         refresh(animate = false)
-
-        // Most of these are given in Android's own screens, which say nothing to this one when
-        // the user comes back from them. So it looks, for as long as it is on screen.
-        val look = object : Runnable {
-            override fun run() {
-                refresh(animate = true)
-                list.postDelayed(this, 1000L)
-            }
-        }
-        list.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) { list.postDelayed(look, 1000L) }
-            override fun onViewDetachedFromWindow(v: View) { list.removeCallbacks(look) }
-        })
+        lookWhileShown(list) { refresh(animate = true) }
         return list
     }
 
     /**
      * The same things as cards, for the first-run guide. There is no button on one: the card is
-     * what is tapped, and it changes its look when what it asked for has been given. [onChanged]
-     * is told whenever one of them is granted or taken away, as it is by [build].
+     * what is tapped, and it changes its look when what it asked for has been given.
      */
-    fun cards(activity: Activity, m3: M3, onChanged: () -> Unit = {}): LinearLayout {
+    fun cards(activity: Activity, m3: M3): LinearLayout {
         val list = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         val cards = mutableListOf<Pair<Item, GuideCard>>()
         val shown = HashMap<Item, Boolean>()
 
         fun refresh(animate: Boolean) {
-            var changed = false
             for ((item, card) in cards) {
                 val now = runCatching { item.granted(activity) }.getOrDefault(false)
                 val before = shown[item]
@@ -356,14 +353,12 @@ internal object PermissionRows {
                 shown[item] = now
                 card.setOn(now, animate && before != null)
                 if (before == null) continue
-                changed = true
                 // Given, wherever that was done: here, or in one of Android's screens just left.
                 if (now && animate) {
                     UiSounds.play(activity, UiSounds.Sound.SWITCH_ON)
                     UiHaptics.perform(card, UiHaptics.Kind.TOGGLE_ON)
                 }
             }
-            if (changed) onChanged()
         }
 
         for (item in sections.flatMap { it.second }) {
@@ -392,18 +387,7 @@ internal object PermissionRows {
             cards += item to card
         }
         refresh(animate = false)
-
-        // As for the rows: Android's own screens say nothing on the way back from them.
-        val look = object : Runnable {
-            override fun run() {
-                refresh(animate = true)
-                list.postDelayed(this, 1000L)
-            }
-        }
-        list.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) { list.postDelayed(look, 1000L) }
-            override fun onViewDetachedFromWindow(v: View) { list.removeCallbacks(look) }
-        })
+        lookWhileShown(list) { refresh(animate = true) }
         return list
     }
 }

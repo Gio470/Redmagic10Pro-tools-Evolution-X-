@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">Redmagic Tools</string>
     <string name="accessibility_desc">Shoulder trigger handler</string>
+    <string name="xposed_description">Floating windows, GameAssist, volume steps and launcher recents for RedMagic OS.</string>
 </resources>

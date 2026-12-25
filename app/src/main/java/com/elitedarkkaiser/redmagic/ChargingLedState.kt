@@ -1,6 +1,8 @@
 package com.elitedarkkaiser.redmagic
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.BatteryManager
 
 internal object ChargingLedState {
@@ -21,34 +23,11 @@ internal object ChargingLedState {
     const val SHOULDER_EFFECT_KEY = "charging_shoulder_led_effect"
     const val SHOULDER_COLOR_KEY = "charging_shoulder_led_color"
 
-    data class Profile(
-        val enabled: Boolean,
-        val effect: String,
-        val color: Int
-    )
-
     fun setEnabled(context: Context, enabled: Boolean) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(ENABLED_KEY, enabled)
             .apply()
-    }
-
-    fun readProfile(
-        context: Context,
-        enabledKey: String,
-        effectKey: String,
-        colorKey: String,
-        defaultEnabled: Boolean,
-        defaultEffect: String,
-        defaultColor: Int
-    ): Profile {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        return Profile(
-            enabled = prefs.getBoolean(enabledKey, defaultEnabled),
-            effect = prefs.getString(effectKey, defaultEffect) ?: defaultEffect,
-            color = prefs.getInt(colorKey, defaultColor)
-        )
     }
 
     fun saveProfile(
@@ -94,50 +73,23 @@ internal object ChargingLedState {
             .getBoolean(ACTIVE_KEY, false)
     }
 
+    /** Whether the charger is in. Not whether the battery takes any: charge separation has it idle. */
     fun isChargingNow(context: Context): Boolean {
-        val bm = context.getSystemService(BatteryManager::class.java)
-        val status = bm?.getIntProperty(BatteryManager.BATTERY_PROPERTY_STATUS) ?: -1
-        return status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
+        val battery = context.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        return (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
     }
 
     fun applyChargingProfile(context: Context) {
         if (LedPreview.isActive) return
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val fan = CallLightingState.readLed(context, FAN_ENABLED_KEY, FAN_EFFECT_KEY, FAN_COLOR_KEY, "steady", 5)
+        val logo = CallLightingState.readLed(context, LOGO_ENABLED_KEY, LOGO_EFFECT_KEY, LOGO_COLOR_KEY, "steady", 1)
+        val shoulder = CallLightingState.readLed(
+            context, SHOULDER_ENABLED_KEY, SHOULDER_EFFECT_KEY, SHOULDER_COLOR_KEY, "breathe", 8
+        )
 
-        val fanEnabled = prefs.getBoolean(FAN_ENABLED_KEY, false)
-        val fanEffect = prefs.getString(FAN_EFFECT_KEY, "steady") ?: "steady"
-        val fanColor = prefs.getInt(FAN_COLOR_KEY, 5)
-
-        val logoEnabled = prefs.getBoolean(LOGO_ENABLED_KEY, false)
-        val logoEffect = prefs.getString(LOGO_EFFECT_KEY, "steady") ?: "steady"
-        val logoColor = prefs.getInt(LOGO_COLOR_KEY, 1)
-
-        val shoulderEnabled = prefs.getBoolean(SHOULDER_ENABLED_KEY, false)
-        val shoulderEffect = prefs.getString(SHOULDER_EFFECT_KEY, "breathe") ?: "breathe"
-        val shoulderColor = prefs.getInt(SHOULDER_COLOR_KEY, 8)
-
-        if (fanEnabled) {
-            if (fanEffect.startsWith("preset:")) {
-                HardwareController.setFanLedStockPreset(fanEffect.removePrefix("preset:"))
-            } else {
-                HardwareController.setFanLedEffect(fanEffect, fanColor)
-            }
-        } else {
-            HardwareController.setFanLedEnabled(false)
-        }
-
-        if (logoEnabled) {
-            HardwareController.setLogoLedEffect(logoEffect, logoColor)
-        } else {
-            HardwareController.setLogoLedEnabled(false)
-        }
-
-        if (shoulderEnabled) {
-            HardwareController.setShoulderLedEffect(shoulderEffect, shoulderColor)
-        } else {
-            HardwareController.setShoulderLedEnabled(false)
-        }
+        LedPreview.apply(LiveLedPreview.Zone.FAN, fan)
+        LedPreview.apply(LiveLedPreview.Zone.LOGO, logo)
+        LedPreview.apply(LiveLedPreview.Zone.SHOULDER, shoulder)
     }
 }
 

@@ -2,7 +2,6 @@ package com.elitedarkkaiser.redmagic.ui
 
 import android.app.Activity
 import android.content.Context
-import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -29,49 +28,24 @@ object M3Dialog {
         }
     }
 
-    /**
-     * A sheet's opening line: the mark, the headline, what it is for, and anything that belongs on
-     * the same line as the title.
-     */
+    /** A sheet's opening line: the headline and what it is for. */
     fun header(
         context: Context,
         title: String,
-        supporting: String? = null,
-        glyph: String? = null,
-        trailing: View? = null
+        supporting: String? = null
     ): LinearLayout {
         val m3 = M3(context)
         return LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, m3.dp(M3.Space.xxs), 0, m3.dp(M3.Space.xxs))
 
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                // Which of these the page may lift: a row that is only a chip and a headline goes
-                // whole, and the chip goes with it. One with something in its trailing slot -- a
-                // master switch -- has to stay where it is, or the switch would be left sitting
-                // against a stranded icon with nothing between them. See PageHost.hoistTitle.
-                tag = if (trailing == null) HeadlineRow else HeadlineRowKept
-
-                if (glyph != null) {
-                    addView(
-                        m3.iconChip(glyph),
-                        LinearLayout.LayoutParams(m3.dp(M3.Metrics.iconBox), m3.dp(M3.Metrics.iconBox))
-                            .apply { marginEnd = m3.dp(M3.Metrics.listInset) }
-                    )
-                }
-                addView(TextView(context).apply {
-                    this.text = title
-                    // The dialog headline role: headlineSmall, regular weight.
-                    m3.styleText(this, M3.Type.headlineSmall, m3.onSurface)
-                    // See PageHost.hoistTitle: the page this lands on shows the title itself, in
-                    // the place every other screen in the app puts one, and hides this.
-                    tag = Headline
-                }, LinearLayout.LayoutParams(
-                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-                ))
-                if (trailing != null) addView(trailing)
+            addView(TextView(context).apply {
+                this.text = title
+                // The dialog headline role: headlineSmall, regular weight.
+                m3.styleText(this, M3.Type.headlineSmall, m3.onSurface)
+                // See PageHost.hoistTitle: the page this lands on shows the title itself, in the
+                // place every other screen in the app puts one, and hides this.
+                tag = Headline
             })
 
             if (supporting != null) {
@@ -80,20 +54,6 @@ object M3Dialog {
                     m3.styleText(this, M3.Type.bodyMedium, m3.onSurfaceVariant)
                     setPadding(0, m3.dp(M3.Space.xs), 0, 0)
                 })
-            }
-        }
-    }
-
-    /** M3's divider -- 1dp of outlineVariant -- between sections long enough to need the break. */
-    fun divider(context: Context): View {
-        val m3 = M3(context)
-        return View(context).apply {
-            setBackgroundColor(m3.outlineVariant)
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, m3.dp(M3.Metrics.divider))
-            ).apply {
-                topMargin = m3.dp(M3.Space.md)
-                bottomMargin = m3.dp(M3.Space.xxs)
             }
         }
     }
@@ -116,12 +76,6 @@ object M3Dialog {
      * name written twice a few dp apart.
      */
     internal object Headline
-
-    /** A [header] row carrying nothing but its chip and headline: the page lifts all of it. */
-    internal object HeadlineRow
-
-    /** A [header] row with something else in it: the page leaves it alone. */
-    internal object HeadlineRowKept
 
     /** Marks a panel's row of buttons, which every panel adds last. */
     internal object ActionRow
@@ -317,33 +271,6 @@ object M3Dialog {
         }
     }
 
-    /**
-     * A filled card for content that scrolls inside a page (app lists, long option groups):
-     * surfaceContainerHigh at the group corner, as Iconify draws its containers.
-     */
-    fun inset(context: Context): LinearLayout {
-        val m3 = M3(context)
-        return LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = m3.cardShape(m3.rowSurface, M3.Metrics.groupCorner)
-            setPadding(m3.dp(M3.Space.xxs), m3.dp(M3.Space.xxs), m3.dp(M3.Space.xxs), m3.dp(M3.Space.xxs))
-        }
-    }
-
-    /**
-     * A selectable row inside [inset] -- secondaryContainer when selected, as M3 marks the active
-     * item in a list of destinations, and transparent when not. Its corners are the card's less the
-     * card's own padding, so the selection sits concentric inside the border around it.
-     */
-    fun rowBackground(context: Context, selected: Boolean) = M3(context).let { m3 ->
-        val corner = M3.Metrics.groupCorner - M3.Space.xxs
-        if (selected) {
-            m3.filled(m3.secondaryContainer, corner, m3.onSecondaryContainer)
-        } else {
-            m3.filled(Color.TRANSPARENT, corner, m3.onSurface)
-        }
-    }
-
     fun vGap(context: Context, heightDp: Int): View =
         View(context).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -440,8 +367,8 @@ object M3Dialog {
     }
 
     /** Opens a full settings page with the app's scrolling title bar. */
-    fun show(activity: Activity, content: View, cancelable: Boolean = true): Panel =
-        PageHost.push(activity, content, cancelable)
+    fun show(activity: Activity, content: View): Panel =
+        PageHost.push(activity, content)
 
     /** Opens a compact task in a drawer docked to the bottom of the screen. */
     fun drawer(activity: Activity, content: View, cancelable: Boolean = true): Panel =

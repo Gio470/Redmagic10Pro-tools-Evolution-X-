@@ -9,7 +9,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.Date
 
-/** Device and root checks, with a neutral pending state and guidance when one needs attention. */
+/**
+ * Device and root checks, with a neutral pending state and guidance when one needs attention. It is
+ * on screen only then: while all is well, the line under the phone's name says so.
+ */
 class CompatStrip(
     context: Context,
     private val m3: M3
@@ -26,14 +29,21 @@ class CompatStrip(
     private val checks = listOf(device, root)
     private val supporting = TextView(context)
     private val details = LinearLayout(context).apply { orientation = VERTICAL }
-    private val readyChips = LinearLayout(context)
     private val checkedAt = TextView(context)
     private val recheck: Button
     var onRecheck: (() -> Unit)? = null
+
+    /** Told each time any of it may have changed. */
+    var onChange: (() -> Unit)? = null
     val isReady: Boolean get() = checks.all { it.ok == true }
+    val checking: Boolean get() = !isReady && checks.none { it.ok == false }
     var summary: String = ""
         private set
-    val verificationCount: String get() = "${checks.count { it.ok == true }} of ${checks.size} verified"
+    val model: String get() = device.detail
+
+    /** Something is missing. Stays as it was while that is being looked at again. */
+    var needsAttention = false
+        private set
 
     init {
         orientation = VERTICAL
@@ -43,23 +53,6 @@ class CompatStrip(
             .apply { topMargin = m3.dp(4); bottomMargin = m3.dp(12) })
         checks.forEach { details.addView(checkRow(it)) }
         addView(details)
-        listOf("10 Pro", "Root").forEachIndexed { index, label ->
-            readyChips.addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER
-                background = m3.surfaceShape(m3.surfaceContainer, M3.Shape.full)
-                setPadding(m3.dp(8), m3.dp(8), m3.dp(8), m3.dp(8))
-                addView(TextView(context).apply {
-                    text = Icons.CHECK
-                    m3.styleGlyph(this, 11f, m3.primary)
-                }, LayoutParams(m3.dp(16), ViewGroup.LayoutParams.WRAP_CONTENT))
-                addView(TextView(context).apply {
-                    text = label
-                    m3.styleText(this, M3.Type.labelMedium, m3.onSurface)
-                })
-            }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                .apply { if (index > 0) marginStart = m3.dp(6) })
-        }
-        addView(readyChips)
         addView(checkedAt.apply {
             text = "Waiting for a live check"
             m3.styleText(this, M3.Type.bodySmall, m3.onSurfaceVariant)
@@ -97,8 +90,8 @@ class CompatStrip(
 
     private fun render() {
         val ready = isReady
-        val attention = checks.any { it.ok == false }
-        val pending = !ready && !attention
+        val pending = checking
+        if (!pending) needsAttention = !ready
         val title = when {
             ready -> "Ready for control"
             device.ok == false -> "Device not supported"
@@ -107,22 +100,22 @@ class CompatStrip(
         }
         summary = title
         supporting.text = when {
-            ready -> "Your phone and root access are verified."
+            ready -> "Your phone and root access are fine."
             device.ok == false -> "Hardware controls are made for the RedMagic 10 Pro."
             root.ok == false -> "Grant root to use live readings and hardware controls."
             else -> "Checking your device and root access."
         }
         details.visibility = if (ready) GONE else VISIBLE
-        readyChips.visibility = if (ready) VISIBLE else GONE
         recheck.isEnabled = !pending
         checks.forEach { check ->
             val color = when (check.ok) { true -> m3.primary; false -> m3.error; null -> m3.onSurfaceVariant }
             check.mark.setTextColor(color)
             check.description.text = check.detail
-            check.state.text = when (check.ok) { true -> "Verified"; false -> "Check needed"; null -> "Waiting" }
+            check.state.text = when (check.ok) { true -> "OK"; false -> "Missing"; null -> "Waiting" }
             check.state.setTextColor(color)
         }
         contentDescription = "$title. " + checks.joinToString(". ") { "${it.name}: ${it.detail}" }
+        onChange?.invoke()
     }
 
     private fun checkRow(check: Check): View = LinearLayout(context).apply {

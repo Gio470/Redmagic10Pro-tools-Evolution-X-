@@ -1,34 +1,32 @@
 package com.elitedarkkaiser.redmagic.ui
 
-import android.view.Gravity
-import android.view.ViewGroup
 import android.widget.CompoundButton
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import com.elitedarkkaiser.redmagic.HardwareController
 import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneHero
 import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneScene
 import com.google.android.material.materialswitch.MaterialSwitch
-import kotlin.math.roundToInt
 
 object CoolingTabUi {
-    /**
-     * How long a drag has to settle before the level is written. Long enough that a sweep across
-     * the track writes once rather than six times, short enough that holding at a level still spins
-     * the fan up while you are looking at it.
-     */
-    private const val DRAG_WRITE_DEBOUNCE_MS = 180L
+    /** How long after a press the level is written, so a run of them writes once and not each time. */
+    private const val STEP_WRITE_DEBOUNCE_MS = 180L
 
-    /** How long after the user last touched the slider a status pass may move it again. */
+    /** How long after the user last changed the level a status pass may change what is shown. */
     private const val FAN_TOUCH_SETTLE_MS = 1_500L
 
-    /** How often the background status poll may be told to run: a small enough range of steps
-     *  that M3's per-step tick marks are the right affordance, same as the fan-level slider. */
+    private const val MAX_LEVEL = 5
+
+    /** The page's writes to the fan, one after another, so that the last one asked for is the last made. */
+    private val fanWrites = java.util.concurrent.Executors.newSingleThreadExecutor()
 
     data class Refs(
         val curveStatusText: TextView,
-        val fanSeek: ComposeSlider,
-        val autoCurveCheck: CompoundButton,
+        /** The level the fan is set to, 0 to 5, from state. Shown on the page's glass button. */
+        val fanLevel: () -> Int,
         val fanPowerSwitch: CompoundButton,
         /**
          * Move the switches to match state read back from the device, WITHOUT re-running what a
@@ -41,142 +39,78 @@ object CoolingTabUi {
         val setFanPowerChecked: (Boolean) -> Unit,
         val setAutoCurveChecked: (Boolean) -> Unit,
         /**
-         * Move the fan level slider to what the fan is actually running at.
-         *
-         * The slider was built at 0 and only ever moved by a drag or a curve, so opening the app
-         * with the fan at level 3 showed a slider at 0 and a chip reading "0/5" -- the UI stating
-         * the opposite of what the hardware was doing.
+         * Take the level from what the fan is actually running at. It starts at 0 and is
+         * otherwise only changed by a press or a curve, so with the fan already at level 3 the app
+         * would open showing the opposite of what the hardware was doing.
          */
         val syncFanLevel: (Int) -> Unit,
+        /** One fan level up or down. */
+        val stepFanLevel: (Int) -> Unit,
         /** Restyles the Quiet/Balanced/Turbo chips to show which curve is active. */
         val refreshCurveSelection: (String) -> Unit,
         /** Dims and disables the curve chips while auto mode owns the fan curve. */
         val setCurveControlsEnabled: (Boolean) -> Unit,
-        /** Grays out everything the master fan switch governs — level slider and fan curve —
-         *  without touching the switch itself. */
+        /** Has the curve chips follow the fan being on or off, without touching its switch. */
         val applyFanEnabledState: (Boolean) -> Unit
     )
 
-    data class Result(
-        val view: LinearLayout,
-        val refs: Refs
-    )
-
-    fun create(deps: CoolingTabDeps): Result {
+    fun create(deps: CoolingTabDeps): Refs {
         val container = deps.scrollTabContainer()
         val context = container.context
         val m3 = M3(context)
 
         lateinit var curveStatusText: TextView
         lateinit var autoCurveCheck: MaterialSwitch
-        // Assigned once fanLevelBlock/curveCard exist further down, but the fan-power switch's
-        // listener (built earlier) needs to call into it — same forward reference the rest of this
-        // function already relies on for curveStatusText/autoCurveCheck.
-        lateinit var applyFanEnabledState: (Boolean) -> Unit
+        lateinit var fanPowerSwitch: MaterialSwitch
 
-        // False until the Fan section's initial state is set, so that first fold isn't animated.
-        var fanSectionBuilt = false
+        // The level as the page shows it: where the user has just put it, or what was last read.
+        var shownLevel by mutableIntStateOf(0)
 
-        // True between the first movement of a drag and its end, so a status pass landing in the
-        // middle of one doesn't yank the thumb out from under the finger holding it.
-        var draggingFanLevel = false
-        // When the user last moved it. A status pass that had already read the hardware before the
-        // drag began is still carrying the old level, and it lands after -- the flag above is
-        // already false by then, so only "did the user touch this a moment ago?" catches it.
+        // True from a press until the level has been written, so a status pass landing in between
+        // doesn't put the old one back.
+        var settingFanLevel = false
+        // When the user last changed it. A status pass that had already read the hardware before
+        // that is still carrying the old level, and lands after the flag above is false again.
         var lastFanTouchAt = 0L
 
         // Set while a switch is being moved to match the device rather than by a tap. Without it
         // the listener treats the app's own correction as a fresh instruction and writes it back.
         var settingSwitches = false
 
-        // Live "N/5" readout next to the Fan level label — an M3 discrete slider always pairs
-        // its stops with a value, otherwise the tick marks alone don't say what they mean.
-        val fanLevelValueChip = TextView(context).apply {
-            m3.styleText(this, M3.Type.labelLarge, m3.onSecondaryContainer)
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            background = m3.surfaceShape(m3.secondaryContainer, M3.Shape.full)
-            minWidth = m3.dp(40)
-            setPadding(m3.dp(12), m3.dp(4), m3.dp(12), m3.dp(4))
-        }
-
-        fun setFanLevelValueChip(level: Int) {
-            fanLevelValueChip.text = "$level/5"
-        }
-
         // Fan level writes, debounced onto one worker.
         val fanWriteHandler = android.os.Handler(context.mainLooper)
         var pendingFanWrite: Runnable? = null
-        // Where the drag last was. onValueChangeFinished is an argument to the slider's own
-        // constructor, so it cannot read the slider back; this carries the value across instead.
-        var draggedFanLevel = 0
 
-        fun writeFanLevel(level: Int, delayMs: Long, thenRefresh: Boolean) {
+        /** A level still waiting to be written would undo whatever is chosen after it. */
+        fun cancelPendingFanWrite() {
             pendingFanWrite?.let { fanWriteHandler.removeCallbacks(it) }
-            val write = Runnable {
-                Thread {
-                    val ok = HardwareController.setFanLevel(level)
-                    // Only for the write where the finger lifted: the debounced ones during a
-                    // drag would otherwise stack a toast per step for one failure.
-                    if (!ok && thenRefresh) {
-                        UiToast.error(context, "Couldn't set the fan speed. Check root access.")
-                    }
-                    if (thenRefresh) {
-                        // After the write, never beside it: a status pass that overtakes it reads
-                        // the old level and -- since it syncs the slider now -- snaps the thumb
-                        // back to it. The flag stays set across the whole round trip for the same
-                        // reason, so nothing can move the slider until the hardware agrees with it.
-                        deps.refreshStatus()
-                        fanWriteHandler.post {
-                            lastFanTouchAt = android.os.SystemClock.uptimeMillis()
-                            draggingFanLevel = false
-                        }
-                    }
-                }.start()
-            }
-            pendingFanWrite = write
-            fanWriteHandler.postDelayed(write, delayMs)
+            pendingFanWrite = null
+            settingFanLevel = false
         }
 
-        val fanSeek = ComposeSlider(
-            context = context,
-            initialValue = 0f,
-            initialValueRange = 0f..5f,
-            initialSteps = 4,
-            onValueChange = { raw ->
-                draggingFanLevel = true
-                lastFanTouchAt = android.os.SystemClock.uptimeMillis()
-                draggedFanLevel = raw.roundToInt()
-                if (!deps.getAutoFanCurveEnabled()) {
-                    writeFanLevel(draggedFanLevel, DRAG_WRITE_DEBOUNCE_MS, thenRefresh = false)
+        fun writeFanLevel(level: Int) {
+            pendingFanWrite?.let { fanWriteHandler.removeCallbacks(it) }
+            val write = Runnable {
+                pendingFanWrite = null
+                fanWrites.execute {
+                    // Switched off or handed to automatic control since.
+                    val wanted = deps.getFanPowerEnabled() && !deps.getAutoFanCurveEnabled()
+                    if (wanted && !HardwareController.setFanLevel(level)) {
+                        UiToast.error(context, "Couldn't set the fan speed. Check root access.")
+                    }
+                    // After the write, never beside it: a status pass that overtakes it reads the
+                    // old level and puts that back. The flag stays set across the whole round trip
+                    // for the same reason.
+                    deps.fanChanged()
+                    fanWriteHandler.post {
+                        lastFanTouchAt = android.os.SystemClock.uptimeMillis()
+                        // Unless another press has come since, and is still to be written.
+                        if (pendingFanWrite == null) settingFanLevel = false
+                    }
                 }
-            },
-            onValueChangeFinished = {
-                if (deps.getAutoFanCurveEnabled()) {
-                    draggingFanLevel = false
-                } else {
-                    // Straight away, and this is the one that also refreshes: whatever the debounce
-                    // was still holding is cancelled in favour of where the finger actually left it.
-                    writeFanLevel(draggedFanLevel, 0L, thenRefresh = true)
-                }
-            },
-            onValueRendered = { raw -> setFanLevelValueChip(raw.roundToInt()) }
-        )
-
-        val fanLevelEndCaptions = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, m3.dp(4))
-            addView(TextView(context).apply {
-                text = "Off"
-                m3.styleText(this, M3.Type.labelMedium, m3.onSurfaceVariant)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            addView(TextView(context).apply {
-                text = "Max"
-                m3.styleText(this, M3.Type.labelMedium, m3.onSurfaceVariant)
-                gravity = Gravity.END
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
+            }
+            pendingFanWrite = write
+            fanWriteHandler.postDelayed(write, STEP_WRITE_DEBOUNCE_MS)
         }
 
         // ---- Fan curve buttons: one connected button group, Material 3 Expressive's
@@ -193,27 +127,33 @@ object CoolingTabUi {
 
         fun selectCurve(curve: String, label: String) {
             if (deps.getAutoFanCurveEnabled()) return
+            cancelPendingFanWrite()
             deps.setSelectedCurve(curve)
             deps.setSelectedCurveSaved(curve)
-            curveStatusText.text = "$label — applied immediately"
+            curveStatusText.text = curveStatusFor(curve, false)
             refreshCurveSelection(curve)
             // applyFanCurve reads the temperature and writes the level, both root shells. On the
             // calling (main) thread that blocked the tap; and the refresh has to follow the write
             // rather than race it, same as the fan switch.
-            Thread {
+            fanWrites.execute {
+                // Switched off or handed to automatic control since.
+                if (!deps.getFanPowerEnabled() || deps.getAutoFanCurveEnabled()) return@execute
                 val level = HardwareController.applyFanCurve(curve)
+                if (level != null) com.elitedarkkaiser.redmagic.saveLastFanLevelStorage(context, level)
+                // Turned on while that was under way: it is to set its own level over this one.
+                if (deps.getAutoFanCurveEnabled()) deps.startAutoFanService()
                 // applyFanCurve gives up before writing anything when it cannot read the
-                // temperature, and the status line above already says "applied".
+                // temperature.
                 if (level == null) {
                     UiToast.error(context, "Couldn't read the temperature to apply $label")
                 }
                 context.mainLooper.let { looper ->
                     android.os.Handler(looper).post {
-                        if (level != null) fanSeek.value = level.toFloat()
+                        if (level != null) shownLevel = level.coerceIn(0, MAX_LEVEL)
                     }
                 }
-                deps.refreshStatus()
-            }.start()
+                deps.fanChanged()
+            }
         }
 
         curveGroup = ChoiceGroup(context, curves.map { Choice(it.first, it.second, curveIcons[it.second]) },
@@ -221,21 +161,24 @@ object CoolingTabUi {
             selectCurve(curve, curves.first { it.second == curve }.first)
         }
 
-        // Remembered so a repeat is a no-op: assigning isEnabled on either of these is a Compose
+        // Remembered so a repeat is a no-op: assigning isEnabled is a Compose
         // recomposition, and the status refresh calls this on every pass.
         var curveControlsEnabled: Boolean? = null
 
         fun setCurveControlsEnabled(enabled: Boolean) {
             if (curveControlsEnabled == enabled) return
             curveControlsEnabled = enabled
-            // Both are M3 Compose components, which draw their own disabled state (content at
-            // 38%) once told they are disabled -- dimming the view as well would stack a second
-            // 38% on top and leave them barely there.
+            // An M3 Compose component, which draws its own disabled state (content at 38%) once
+            // told it is disabled -- dimming the view as well would leave it barely there.
             curveGroup.isEnabled = enabled
-            // Auto mode drives the fan level itself — the slider previously stayed fully
-            // interactive-looking even though dragging it did nothing while auto was on.
-            fanSeek.isEnabled = enabled
         }
+
+        // Master gate for what the fan-power switch governs: the curve chips, which do nothing
+        // with the fan off. Auto mode is stood down when the fan is switched off -- otherwise its
+        // background service would keep re-enabling the fan on its own temperature-driven
+        // schedule, silently undoing the switch.
+        fun applyFanEnabledState(fanOn: Boolean) =
+            setCurveControlsEnabled(fanOn && !deps.getAutoFanCurveEnabled())
 
         val modeRow = curveGroup.view
 
@@ -249,6 +192,17 @@ object CoolingTabUi {
             isChecked = deps.getAutoFanCurveEnabled()
             setOnCheckedChangeListener { _, checked ->
                 if (settingSwitches) return@setOnCheckedChangeListener
+                cancelPendingFanWrite()
+                if (checked && !deps.getFanPowerEnabled()) {
+                    // It runs the fan, so the fan is on: shown off, the page would say one thing
+                    // and the fan do another.
+                    com.elitedarkkaiser.redmagic.FreshInstallDefaults.keepUserChoice(context, "fan")
+                    deps.setFanPowerEnabled(true)
+                    deps.saveFanPowerEnabled(true)
+                    settingSwitches = true
+                    fanPowerSwitch.isChecked = true
+                    settingSwitches = false
+                }
                 deps.setAutoFanCurveEnabled(checked)
                 deps.setAutoFanEnabledSaved(checked)
                 deps.updateManualCurveUiState()
@@ -259,17 +213,29 @@ object CoolingTabUi {
                     deps.stopAutoFanService()
                 }
                 curveStatusText.text = curveStatusFor(deps.getSelectedCurve(), checked)
-                deps.refreshStatus()
+                applyFanEnabledState(deps.getFanPowerEnabled())
+                if (!checked && deps.getFanPowerEnabled()) {
+                    // It may have left the fan standing still, and by hand On means running.
+                    fanWrites.execute {
+                        val (on, level) = com.elitedarkkaiser.redmagic.parts.CoolingOverrides.readChosen()
+                        if ((!on || level == 0) && deps.getFanPowerEnabled() && !deps.getAutoFanCurveEnabled()) {
+                            HardwareController.setFanLevel(com.elitedarkkaiser.redmagic.lastFanLevelStorage(context))
+                        }
+                        deps.fanChanged()
+                    }
+                } else {
+                    deps.refreshStatus()
+                }
             }
         }
 
         // ---- Fan power: the master switch over everything on this tab that only means anything
-        // while the fan runs -- the level slider and the whole fan curve -- which the Fan section
-        // folds away when it is off.
-        val fanPowerSwitch = MaterialSwitch(context).apply {
+        // while the fan runs -- its level and the whole fan curve.
+        fanPowerSwitch = MaterialSwitch(context).apply {
             isChecked = deps.getFanPowerEnabled()
             setOnCheckedChangeListener { _, checked ->
                 if (settingSwitches) return@setOnCheckedChangeListener
+                cancelPendingFanWrite()
                 com.elitedarkkaiser.redmagic.FreshInstallDefaults.keepUserChoice(context, "fan")
                 deps.setFanPowerEnabled(checked)
                 deps.saveFanPowerEnabled(checked)
@@ -280,37 +246,26 @@ object CoolingTabUi {
                     autoCurveCheck.isChecked = false
                 }
                 applyFanEnabledState(checked)
-                // Same reasoning as the fan level slider: a root shell call blocks, and this is a
+                val automatic = autoCurveCheck.isChecked
+                // With a level of its own: switched on alone, the fan stands still where the last
+                // level written was 0, with the switch saying On.
+                val level = if (!checked || automatic) 0
+                    else com.elitedarkkaiser.redmagic.lastFanLevelStorage(context)
+                if (level > 0) shownLevel = level
+                lastFanTouchAt = android.os.SystemClock.uptimeMillis()
+                // A root shell call blocks, and this is a
                 // tap on the switch itself -- left synchronous, the switch's own toggle animation
                 // stalled until the round trip landed.
-                Thread {
-                    if (!HardwareController.enableFan(checked)) {
+                fanWrites.execute {
+                    val done = if (level > 0) HardwareController.setFanLevel(level) else HardwareController.enableFan(checked)
+                    if (!done) {
                         UiToast.error(context,
                             "Couldn't turn the fan ${if (checked) "on" else "off"}. Check root access.")
                     }
-                    deps.refreshStatus()
-                }.start()
+                    if (checked && automatic) deps.startAutoFanService()
+                    deps.fanChanged()
+                }
             }
-        }
-
-        val fanLevelHeaderRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(deps.subtleLabel("Fan level"), LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f
-            ))
-            addView(fanLevelValueChip)
-        }
-
-        // Captured rather than inline: applyFanEnabledState grays this out on its own, separately
-        // from refreshIntervalBlock below it, which stays interactive regardless of fan power —
-        // it governs the background status poll generally, not anything specific to the fan.
-        val fanLevelBlock = m3.block().apply {
-            addView(fanLevelHeaderRow)
-            addView(fanSeek.view, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ))
-            addView(fanLevelEndCaptions)
         }
 
         val fanCard = m3.sectionWithSwitch(
@@ -318,13 +273,11 @@ object CoolingTabUi {
             glyph = Icons.FAN,
             supporting = "Fan speed and fan curve"
         ).apply {
-            // The fan itself, turning as fast as the slider under it has the real one going.
+            // The fan itself, turning as fast as the real one is.
             PhoneHero.preview(context, PhoneScene.Shot.FAN)?.let { addView(it.view) }
-            addView(fanLevelBlock)
         }
 
-        // ---- Fan curve: inside the Fan section, since none of it does anything with the fan off
-        // and the section is what folds it away.
+        // ---- Fan curve: inside the Fan section, since none of it does anything with the fan off.
         val curveCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(m3.row(
@@ -339,18 +292,8 @@ object CoolingTabUi {
             })
         }
 
-        // Master gate for everything the fan-power switch governs: the level slider and the
-        // whole Fan curve card, since neither does anything with the fan off. Auto mode is
-        // stood down rather than merely hidden when the fan is switched off — otherwise its
-        // background service would keep re-enabling the fan on its own temperature-driven
-        // schedule, silently undoing the switch.
-        applyFanEnabledState = { fanOn ->
-            if (M3.MasterSwitch.find(fanCard) != null) fanCard.setExpanded(fanOn, animate = fanSectionBuilt)
-            setCurveControlsEnabled(fanOn && !deps.getAutoFanCurveEnabled())
-        }
         fanCard.addView(curveCard)
         applyFanEnabledState(deps.getFanPowerEnabled())
-        fanSectionBuilt = true
 
         fanCard.addView(DevicePartsUi.fanOptions(context, fanPowerSwitch))
         container.addView(fanCard)
@@ -361,42 +304,52 @@ object CoolingTabUi {
 
         m3.tintWidgets(container)
 
-        return Result(
-            view = container,
-            refs = Refs(
-                curveStatusText = curveStatusText,
-                fanSeek = fanSeek,
-                autoCurveCheck = autoCurveCheck,
-                fanPowerSwitch = fanPowerSwitch,
-                setFanPowerChecked = { checked ->
-                    if (fanPowerSwitch.isChecked != checked) {
-                        settingSwitches = true
-                        fanPowerSwitch.isChecked = checked
-                        settingSwitches = false
-                    }
-                },
-                setAutoCurveChecked = { checked ->
-                    if (autoCurveCheck.isChecked != checked) {
-                        settingSwitches = true
-                        autoCurveCheck.isChecked = checked
-                        settingSwitches = false
-                    }
-                },
-                syncFanLevel = { level ->
-                    // Only when it actually moved -- assigning value recomposes the slider, and
-                    // this runs on every status pass -- and only when the user has left it alone
-                    // long enough that no pass can still be carrying a pre-drag reading.
-                    val target = level.toFloat().coerceIn(0f, 5f)
-                    val settled = android.os.SystemClock.uptimeMillis() - lastFanTouchAt >
-                        FAN_TOUCH_SETTLE_MS
-                    if (!draggingFanLevel && settled && fanSeek.value.roundToInt() != target.roundToInt()) {
-                        fanSeek.value = target
-                    }
-                },
-                refreshCurveSelection = ::refreshCurveSelection,
-                setCurveControlsEnabled = ::setCurveControlsEnabled,
-                applyFanEnabledState = applyFanEnabledState
-            )
+        return Refs(
+            curveStatusText = curveStatusText,
+            fanLevel = { shownLevel },
+            fanPowerSwitch = fanPowerSwitch,
+            setFanPowerChecked = { checked ->
+                if (fanPowerSwitch.isChecked != checked) {
+                    settingSwitches = true
+                    fanPowerSwitch.isChecked = checked
+                    settingSwitches = false
+                }
+            },
+            setAutoCurveChecked = { checked ->
+                if (autoCurveCheck.isChecked != checked) {
+                    settingSwitches = true
+                    autoCurveCheck.isChecked = checked
+                    settingSwitches = false
+                }
+            },
+            syncFanLevel = { level ->
+                // Only when the user has left it alone long enough that no pass can still be
+                // carrying a reading from before a press.
+                val settled = android.os.SystemClock.uptimeMillis() - lastFanTouchAt >
+                    FAN_TOUCH_SETTLE_MS
+                if (!settingFanLevel && settled) shownLevel = level.coerceIn(0, MAX_LEVEL)
+            },
+            stepFanLevel = { by ->
+                // Games, fast charging and the performance modes keep it from going below this.
+                val held = com.elitedarkkaiser.redmagic.parts.CoolingOverrides.floor
+                val level = maxOf(shownLevel, held)
+                // Never to 0, which is the fan stopped: that is what the power button is for.
+                val to = if (by < 0) maxOf(level + by, minOf(level, 1)) else minOf(level + by, MAX_LEVEL)
+                if (deps.getAutoFanCurveEnabled()) {
+                    UiToast.info(context, "Automatic fan control sets the speed")
+                } else if (to < held) {
+                    UiToast.info(context, "Automatic cooling holds level $held")
+                } else if (to != level) {
+                    com.elitedarkkaiser.redmagic.saveLastFanLevelStorage(context, to)
+                    settingFanLevel = true
+                    lastFanTouchAt = android.os.SystemClock.uptimeMillis()
+                    shownLevel = to
+                    writeFanLevel(to)
+                }
+            },
+            refreshCurveSelection = ::refreshCurveSelection,
+            setCurveControlsEnabled = ::setCurveControlsEnabled,
+            applyFanEnabledState = ::applyFanEnabledState
         )
     }
 

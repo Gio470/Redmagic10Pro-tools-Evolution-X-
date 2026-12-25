@@ -41,11 +41,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The floating bar's fold: what the scroll asks of it, how it moves, and what it draws at each
- * stage on the way from a row of tabs down to the one bubble beside the Settings button.
+ * The bar's way off the screen and back: what the scroll asks of it, how it moves, and what is
+ * drawn and pressed at each stage. And the tabs, one open to its name and the others closed.
  *
  * Drawn without glass, which is the bar this can render: the glass needs API 33 and a hardware
- * canvas. Both bars fold through the same code, with a plain surface standing in for the glass.
+ * canvas. Both go through the same code, with a plain surface standing in for the glass.
  *
  * Set BAR_FOLD_FRAMES to a folder to have every stage written there as an image to look at.
  */
@@ -85,11 +85,18 @@ class BarFoldTest {
      * one test depends on which tests ran before it. This one is the stage's own, and a frame
      * happens when [frame] says so, which is also what lets a test stop part way through a spring.
      */
-    private inner class Stage(val rtl: Boolean = false, selected: Int = 0, onSettings: Boolean = false) {
+    private inner class Stage(
+        val rtl: Boolean = false,
+        selected: Int = 0,
+        onSettings: Boolean = false,
+        val docked: Boolean = false
+    ) {
         val collapse = BarCollapseState()
         val selected = mutableIntStateOf(selected)
         val onSettings = mutableStateOf(onSettings)
-        var expands = 0
+        val page = mutableStateOf<String?>(null)
+        var backs = 0
+        var settings = 0
 
         /** Presses that got past the bar to the screen under it. */
         var contentPresses = 0
@@ -116,14 +123,16 @@ class BarFoldTest {
                     GlassBarScaffold(
                         contentView = content,
                         isLoading = { false },
-                        onSettings = {},
+                        onSettings = { settings++ },
                         tabs = tabs,
                         selectedIndex = { this@Stage.selected.intValue },
                         onSelected = { this@Stage.selected.intValue = it },
                         colors = colors,
                         isBlurEnabled = false,
                         collapse = collapse,
-                        onBarExpand = { expands++ },
+                        dockedBar = { docked },
+                        backTitle = { page.value },
+                        onBack = { backs++ },
                         isOnSettings = { this@Stage.onSettings.value },
                         edgeBlur = { false }
                     )
@@ -169,9 +178,9 @@ class BarFoldTest {
 
         fun px(dp: Float): Int = (dp * density).roundToInt()
 
-        /** The bar's slot: 236dp wide, ending 80dp in from the end edge, 12dp up from the bottom. */
-        val barLeft: Int get() = view.width - px(80f + 236f)
-        val barRight: Int get() = view.width - px(80f)
+        /** The bar's slot: 312dp wide, in the middle of the screen, 12dp up from the bottom. */
+        val barLeft: Int get() = (view.width - px(312f)) / 2
+        val barRight: Int get() = (view.width + px(312f)) / 2
         val barMiddle: Int get() = view.height - px(12f + 32f)
 
         fun tap(x: Int, y: Int) {
@@ -197,14 +206,6 @@ class BarFoldTest {
             abs(android.graphics.Color.green(pixel) - android.graphics.Color.green(want)) <= 6 &&
             abs(android.graphics.Color.blue(pixel) - android.graphics.Color.blue(want)) <= 6
     }
-
-    /** The surface is 94% of the container colour over the background. */
-    private val surface: Color
-        get() = Color(
-            red = container.red * 0.94f + background.red * 0.06f,
-            green = container.green * 0.94f + background.green * 0.06f,
-            blue = container.blue * 0.94f + background.blue * 0.06f
-        )
 
     /** The rows of [bitmap] between [left] and [right] that hold any pixel [matching], as a range. */
     private fun rowsWith(bitmap: Bitmap, left: Int, right: Int, matching: (Int) -> Boolean): IntRange {
@@ -240,161 +241,62 @@ class BarFoldTest {
         assertEquals("a settle leaves the bar a full slop from moving again", 0f, bar.target, 0f)
     }
 
-    @Test fun outIsTheWholeBarAndFoldedIsOneBubbleAtItsEnd() {
-        val stage = Stage()
-        val out = stage.at(0f)
-        val y = stage.barMiddle
-        // Just inside each end of the capsule, on its centre line, in the 4dp of bare surface
-        // there is around the tabs.
-        assertTrue("start end of the bar", near(out.getPixel(stage.barLeft + stage.px(2f), y), surface))
-        assertTrue("end end of the bar", near(out.getPixel(stage.barRight - stage.px(2f), y), surface))
-
-        val folded = stage.at(1f)
-        assertTrue(
-            "folded, the start end is back to the page",
-            near(folded.getPixel(stage.barLeft + stage.px(2f), y), background)
-        )
-        assertTrue(
-            "nothing left of the bar outside the bubble",
-            near(folded.getPixel(stage.barRight - stage.px(56f + 8f), y), background)
-        )
-        // The bubble is 56dp across against the end edge; these are inside it, either side of
-        // the icon in its middle.
-        assertTrue("bubble, end side", near(folded.getPixel(stage.barRight - stage.px(5f), y), surface))
-        assertTrue("bubble, start side", near(folded.getPixel(stage.barRight - stage.px(51f), y), surface))
-        // And it is 56dp tall, not the bar's 64: 30dp above the centre line is outside it.
-        assertTrue(
-            "the bubble is a circle",
-            near(folded.getPixel(stage.barRight - stage.px(28f), y - stage.px(30f)), background)
-        )
-    }
-
-    @Test fun partWayItIsARowOfIconsWithNoLabels() {
+    @Test fun theOpenTabIsWiderThanTheOthersAndTheyFillTheBar() {
         val stage = Stage(selected = 1)
-        // Where the labels' letters are, clear of the icons once those are on the centre line:
-        // the band from 13dp to 20dp under it. Out, that band is full of them.
-        val labels = (stage.barMiddle + stage.px(13f))..(stage.barMiddle + stage.px(20f))
-        val out = stage.at(0f)
-        var written = 0
-        for (x in stage.barLeft until stage.barRight) {
-            for (y in labels) {
-                val pixel = out.getPixel(x, y)
-                if (!near(pixel, surface) && !near(pixel, background)) written++
-            }
-        }
-        assertTrue("out, the labels are there to be read ($written)", written > 300)
-
-        val row = stage.at(0.4f)
-        var ink = 0
-        for (x in stage.barLeft until stage.barRight) {
-            for (y in labels) {
-                val pixel = row.getPixel(x, y)
-                if (!near(pixel, surface) && !near(pixel, background)) ink++
-            }
-        }
-        // What is left is the soft edge of the bar's own start end, which now crosses the band.
-        assertTrue("part way, the labels have gone ($ink of $written)", ink < written / 10)
-        // All three icons are still there, on the centre line: three runs of ink along it.
-        var runs = 0
-        var gap = stage.px(8f)
-        for (x in stage.barLeft until stage.barRight) {
-            val pixel = row.getPixel(x, stage.barMiddle)
-            if (!near(pixel, surface) && !near(pixel, background)) {
-                if (gap >= stage.px(8f)) runs++
-                gap = 0
-            } else {
-                gap++
-            }
-        }
-        assertEquals("three icons in a row", 3, runs)
-    }
-
-    @Test fun foldedBubbleShowsTheSelectedTabInTheAccent() {
-        for (selected in tabs.indices) {
-            val stage = Stage(selected = selected)
-            val folded = stage.at(1f)
-            val centreX = stage.barRight - stage.px(28f)
-            var accented = 0
-            var other = 0
-            for (x in centreX - stage.px(12f)..centreX + stage.px(12f)) {
-                for (y in stage.barMiddle - stage.px(12f)..stage.barMiddle + stage.px(12f)) {
-                    val pixel = folded.getPixel(x, y)
-                    if (near(pixel, accent)) accented++ else if (!near(pixel, surface)) other++
-                }
-            }
-            assertTrue("tab $selected: its icon is in the middle of the bubble ($accented)", accented > 40)
-            // Anti-aliased edges of that icon are neither colour; a second icon would be many more.
-            assertTrue("tab $selected: and nothing else is ($other against $accented)", other < accented * 3)
-        }
-    }
-
-    @Test fun foldedIconSitsLevelWithTheSettingsGear() {
-        // Hardware's glyph is as tall above its middle as below, like the gear, so the two can be
-        // compared by where their ink starts and ends.
-        val stage = Stage(selected = 1)
-        val folded = stage.at(1f)
-        val icon = rowsWith(folded, stage.barRight - stage.px(56f), stage.barRight) { near(it, accent) }
-        val gear = rowsWith(folded, folded.width - stage.px(12f + 56f), folded.width - stage.px(12f)) {
-            near(it, colors.onSurface)
-        }
-        val iconMiddle = (icon.first + icon.last) / 2f
-        val gearMiddle = (gear.first + gear.last) / 2f
-        assertTrue("icon rows $icon, gear rows $gear", icon.first >= 0 && gear.first >= 0)
-        assertEquals("icon rows $icon, gear rows $gear", gearMiddle, iconMiddle, stage.px(1f).toFloat())
-        assertEquals("and both on the bar's centre line", stage.barMiddle.toFloat(), iconMiddle, stage.px(1f).toFloat())
-    }
-
-    @Test fun pressingTheBubbleBringsTheBarBack() {
-        val stage = Stage()
-        stage.at(1f)
-        stage.tap(stage.barRight - stage.px(28f), stage.barMiddle)
-        assertEquals(1, stage.expands)
-        assertEquals("heading back out at once", 0f, stage.collapse.target, 0f)
+        // One in each tab's own place, which for the closed ones is a good way in from an end.
+        stage.tap(stage.barLeft + stage.px(28f), stage.barMiddle)
         stage.frames(90)
-        assertEquals("and there once the spring has run", 0f, stage.collapse.progress, 0.001f)
-        assertEquals("the press was not taken for a tab", 0, stage.selected.intValue)
-        // Out again, the tabs are tabs: pressing the last one selects it.
-        stage.tap(stage.barRight - stage.px(42f), stage.barMiddle)
-        stage.frames(30)
+        assertEquals(0, stage.selected.intValue)
+        stage.tap(stage.barRight - stage.px(4f + 60f + 30f), stage.barMiddle)
+        stage.frames(90)
         assertEquals(2, stage.selected.intValue)
+        stage.tap(stage.barRight - stage.px(28f), stage.barMiddle)
+        assertEquals("the last one is Settings", 1, stage.settings)
+        // The first one is open now, and more than a quarter of the bar is its.
+        stage.selected.intValue = 0
+        stage.frames(90)
+        stage.tap(stage.barLeft + stage.px(92f), stage.barMiddle)
+        assertEquals("still the first tab's", 0, stage.selected.intValue)
     }
 
-    @Test fun foldedOnlyTheBubbleIsLeftToPress() {
-        val stage = Stage(selected = 1)
-        stage.tap(stage.view.width / 2, stage.view.height / 3)
-        assertEquals("a press well clear of the bar reaches the screen under it", 1, stage.contentPresses)
-
-        stage.at(1f)
-        // Just clear of the bubble on each side. The tabs that have gone are still standing
-        // there, drawn clear, and so is the one that is left, which is wider than the bubble.
-        stage.tap(stage.barRight - stage.px(56f + 14f), stage.barMiddle)
-        stage.tap(stage.barRight - stage.px(56f + 4f), stage.barMiddle)
-        stage.tap(stage.barRight + stage.px(6f), stage.barMiddle)
-        // And where the bar was before it folded.
-        stage.tap(stage.barLeft + stage.px(38f), stage.barMiddle)
-        stage.frames(30)
-        assertEquals("no tab took any of them", 1, stage.selected.intValue)
-        assertEquals("nor did the bubble", 0, stage.expands)
-        assertEquals("the bar is still folded", 1f, stage.collapse.progress, 0.001f)
-        assertEquals("they all went to the screen under the bar", 5, stage.contentPresses)
+    @Test fun goneNothingIsDrawnAndNothingIsPressed() {
+        for (docked in listOf(false, true)) for (rtl in listOf(false, true)) {
+            val stage = Stage(rtl = rtl, selected = 1, docked = docked)
+            val out = stage.at(0f)
+            assertTrue("out, there is a bar", rowsWith(out, 0, out.width) { !near(it, background) }.first >= 0)
+            val gone = stage.at(1f)
+            assertEquals("docked $docked: gone", -1, rowsWith(gone, 0, gone.width) { !near(it, background) }.first)
+            for (x in 20 until stage.view.width step stage.px(30f)) stage.tap(x, stage.barMiddle)
+            stage.frames(10)
+            assertEquals("no tab took a press", 1, stage.selected.intValue)
+            assertEquals("nor did Settings", 0, stage.settings)
+            assertEquals("the screen did", (20 until stage.view.width step stage.px(30f)).count(), stage.contentPresses)
+            stage.collapse.settle(collapsed = false)
+            stage.frames(120)
+            val back = stage.draw()
+            var changed = 0
+            for (x in 0 until out.width step 3) for (y in out.height - stage.px(90f) until out.height step 3) {
+                if (out.getPixel(x, y) != back.getPixel(x, y)) changed++
+            }
+            assertTrue("docked $docked: back as it was ($changed)", changed < 30)
+        }
     }
 
-    @Test fun foldedOnlyTheBubbleIsLeftToPressRightToLeft() {
-        val stage = Stage(rtl = true, selected = 1)
-        stage.at(1f)
-        // Mirrored: the bubble is the 56dp that starts 80dp in from the left.
-        val bubbleLeft = stage.px(80f)
-        val bubbleRight = stage.px(80f + 56f)
-        stage.tap(bubbleRight + stage.px(14f), stage.barMiddle)
-        stage.tap(bubbleRight + stage.px(4f), stage.barMiddle)
-        stage.tap(bubbleLeft - stage.px(6f), stage.barMiddle)
-        stage.frames(30)
-        assertEquals("no tab took any of them", 1, stage.selected.intValue)
-        assertEquals("nor did the bubble", 0, stage.expands)
-        assertEquals("they all went to the screen under the bar", 3, stage.contentPresses)
-
-        stage.tap((bubbleLeft + bubbleRight) / 2, stage.barMiddle)
-        assertEquals("the bubble itself still brings the bar back", 1, stage.expands)
+    @Test fun aPageKeepsItsWayOutHoweverFarItIsScrolled() {
+        for (docked in listOf(false, true)) {
+            val stage = Stage(docked = docked)
+            stage.page.value = "Fan LED"
+            stage.frames(90)
+            stage.at(1f)
+            // The bubble: 56dp across, 12dp in from the end, its middle 44dp up.
+            stage.tap(stage.view.width - stage.px(40f), stage.view.height - stage.px(44f))
+            assertEquals("docked $docked", 1, stage.backs)
+            stage.page.value = null
+            stage.collapse.settle(collapsed = false)
+            stage.frames(120)
+            stage.tap(stage.view.width / 2, stage.view.height / 3)
+            assertEquals("and the page's bar is gone with it", 1, stage.contentPresses)
+        }
     }
 
     @Test fun aFlingFoldsTheBarOverASpringsTimeAndLandsItDeadOn() {
@@ -403,16 +305,18 @@ class BarFoldTest {
         stage.collapse.scrollBy(400f)
         assertEquals(1f, stage.collapse.target, 0f)
         val folding = stage.frames(90)
-        assertTrue("three frames in it has only started: $folding", folding[2] > 0f && folding[2] < 0.5f)
-        assertTrue("a tenth of a second in it is well on its way: $folding", folding[6] > 0.4f && folding[6] < 0.95f)
+        assertTrue("three frames in it has only started: $folding", folding[2] > 0f && folding[2] < 0.3f)
+        assertTrue("a tenth of a second in it is well on its way: $folding", folding[6] > 0.2f && folding[6] < 0.8f)
         assertEquals("and it gets there: $folding", 1f, folding.last(), 0.001f)
         assertTrue("without running past: $folding", folding.all { it <= 1.0005f })
         assertEquals("or turning back on the way: $folding", folding.sorted(), folding)
-        assertTrue("inside half a second: $folding", folding[30] > 0.995f)
+        assertTrue("inside two thirds of a second: $folding", folding[40] > 0.995f)
     }
 
-    @Test fun unfoldingRunsALittlePastAndComesBack() {
+    @Test fun aPagesBarRunsALittlePastAsItUnfolds() {
         val stage = Stage()
+        stage.page.value = "Fan LED"
+        stage.frames(60)
         stage.at(1f)
         stage.collapse.settle(collapsed = false)
         val unfolding = stage.frames(90)
@@ -448,9 +352,8 @@ class BarFoldTest {
 
         /** One image of [rows] strips of [stage], each cut after [step] has been run for it. */
         fun sheet(name: String, stage: Stage, rows: Int, step: (Int) -> Unit) {
-            // The end of the screen the bar is on, with some room past the bar's start edge.
-            val width = stage.view.width - (stage.barLeft - stage.px(24f)).coerceAtLeast(0)
-            val left = if (stage.rtl) 0 else stage.view.width - width
+            val width = stage.view.width
+            val left = 0
             val top = stage.view.height - stage.px(88f)
             val height = stage.px(88f)
             val sheet = Bitmap.createBitmap(width, height * rows, Bitmap.Config.ARGB_8888)
@@ -463,19 +366,28 @@ class BarFoldTest {
             File(folder, "$name.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
 
-        val stops = listOf(-0.04f, 0f, 0.1f, 0.2f, 0.3f, 0.45f, 0.6f, 0.8f, 1f)
-        fun stages(name: String, stage: Stage) = sheet(name, stage, stops.size) { stage.at(stops[it]) }
-        for (selected in tabs.indices) stages("ltr-tab$selected", Stage(selected = selected))
-        stages("rtl-tab0", Stage(rtl = true, selected = 0))
-        stages("ltr-settings", Stage(selected = 1, onSettings = true))
+        val stops = listOf(0f, 0.15f, 0.3f, 0.45f, 0.6f, 0.75f, 0.9f, 1f)
+        for (docked in listOf(false, true)) {
+            val style = if (docked) "docked" else "floating"
+            fun stages(name: String, stage: Stage) = sheet(name, stage, stops.size) { stage.at(stops[it]) }
+            stages("$style-cascade", Stage(selected = 1, docked = docked))
+            stages("$style-cascade-rtl", Stage(rtl = true, docked = docked))
+            stages("$style-cascade-settings", Stage(selected = 1, onSettings = true, docked = docked))
 
-        // In time: a strip every other frame, 32ms apart, from the moment of a fling down and
-        // then from the moment the bar is sent back out.
-        val moving = Stage(selected = 1)
-        sheet("time-fold", moving, 10) { if (it == 0) moving.collapse.scrollBy(400f) else moving.frames(2) }
-        moving.frames(60)
-        sheet("time-unfold", moving, 12) {
-            if (it == 0) moving.collapse.settle(collapsed = false) else moving.frames(2)
+            // In time, a strip every other frame, from a press on another tab.
+            val moving = Stage(docked = docked)
+            sheet("$style-tab", moving, 14) { if (it == 0) moving.selected.intValue = 2 else moving.frames(2) }
+            // A page opening, folding, and closing again while folded.
+            val page = Stage(docked = docked)
+            sheet("$style-page", page, 14) {
+                when (it) {
+                    0 -> page.page.value = "Fan LED"
+                    5 -> { page.frames(40); page.at(0.5f) }
+                    6 -> page.at(1f)
+                    7 -> { page.page.value = null; page.collapse.settle(collapsed = false) }
+                    else -> page.frames(3)
+                }
+            }
         }
     }
 

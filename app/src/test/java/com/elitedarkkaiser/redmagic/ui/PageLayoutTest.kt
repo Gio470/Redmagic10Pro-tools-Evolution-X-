@@ -62,7 +62,7 @@ class PageLayoutTest {
                 addView(FrameLayout(activity).apply { addView(scroller) },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             } else scroller
-            PageHost.push(activity, content, cancelable = true)
+            PageHost.push(activity, content)
             host.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY))
             host.layout(0, 0, 1080, 1920)
@@ -96,7 +96,7 @@ class PageLayoutTest {
                 addView(FrameLayout(activity).apply { addView(scroller) },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             } else scroller
-            PageHost.push(activity, content, cancelable = true)
+            PageHost.push(activity, content)
             host.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY))
             host.layout(0, 0, 1080, 1920)

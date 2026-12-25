@@ -9,10 +9,9 @@ import android.widget.TextView
 object IconifyKit {
     /**
      * Iconify's info block: a 24dp info icon, 12dp of air, then the text -- the first line in the
-     * content colour, anything after it at 75%. Returns the block and the text view, so a line
-     * that changes (a count, a status) can be rewritten in place.
+     * content colour, anything after it at 75%.
      */
-    fun infoBlock(context: Context, text: CharSequence = ""): Pair<LinearLayout, TextView> {
+    fun infoBlock(context: Context, text: CharSequence): LinearLayout {
         val m3 = M3(context)
         val body = TextView(context).apply {
             this.text = text
@@ -26,6 +25,6 @@ object IconifyKit {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = m3.dp(12) })
         }
-        return block to body
+        return block
     }
 }

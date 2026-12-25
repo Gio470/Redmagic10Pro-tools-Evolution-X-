@@ -3,14 +3,7 @@ package com.elitedarkkaiser.redmagic
 import android.content.Context
 import com.elitedarkkaiser.redmagic.storage.AppPrefs
 
-/**
- * The two master switches that had no state of their own before the section headers grew one.
- *
- * Most masters were already there in some form -- triggers, haptics, call lighting and charging
- * each had an "Enable X" row that simply moved up to the header, and the Magic Key's is the device
- * mode itself. These two are new: LED zones had no way to say "all off", and Game Mode's service
- * was started implicitly rather than switched on.
- */
+/** Game Mode's master switch, and what the Magic Key goes back to when its own is turned on again. */
 object MasterSwitches {
 
     private fun prefs(context: Context) =
@@ -22,12 +15,19 @@ object MasterSwitches {
     fun gameModeEnabled(context: Context): Boolean =
         prefs(context).getBoolean(AppPrefs.GAME_MODE_MASTER_ENABLED, false)
 
-    fun setGameModeEnabled(context: Context, enabled: Boolean) {
+    /** [refused] runs on the main thread if Game Mode could not get the access it needs, and is off again. */
+    fun setGameModeEnabled(context: Context, enabled: Boolean, refused: () -> Unit = {}) {
         prefs(context).edit().putBoolean(AppPrefs.GAME_MODE_MASTER_ENABLED, enabled).apply()
-        if (enabled) {
-            GameModeActions.startServiceIfPermitted(context)
-        } else {
+        if (!enabled) {
             context.stopService(android.content.Intent(context, GameModeService::class.java))
+            return
+        }
+        val app = context.applicationContext
+        GameModeActions.ensureAccess(app) { ready ->
+            if (ready || !gameModeEnabled(app)) return@ensureAccess
+            prefs(app).edit().putBoolean(AppPrefs.GAME_MODE_MASTER_ENABLED, false).apply()
+            com.elitedarkkaiser.redmagic.ui.UiToast.error(app, "Couldn't turn on Game Mode. Check root access.")
+            refused()
         }
     }
 

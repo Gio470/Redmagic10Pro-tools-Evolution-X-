@@ -21,7 +21,7 @@ object CardStyle {
 
     val blurSupported: Boolean get() = android.os.Build.VERSION.SDK_INT >= 31
 
-    // Keep existing shadow callers working. Frosted cards use a stable tint, not faded content.
+    // Blurred cards use a stable tint, not faded content.
     val alpha: Float get() = if (blurSupported && blur > 0f) 0.35f else 1f
 
     /** Whether rows of one group are drawn as a single connected card. */

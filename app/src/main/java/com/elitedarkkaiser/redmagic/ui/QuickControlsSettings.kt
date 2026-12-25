@@ -7,39 +7,33 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.elitedarkkaiser.redmagic.AppNotice
 import com.elitedarkkaiser.redmagic.NotificationAccess
 import com.elitedarkkaiser.redmagic.QuickControls
 import com.google.android.material.materialswitch.MaterialSwitch
 
-/** Settings' page for the quick controls notification. See [QuickControls]. */
+/** Settings' page for the app's notification and the controls in it. See [QuickControls]. */
 internal object QuickControlsSettings {
 
-    /** The card's line: what the notification carries, or why there is none. */
-    fun status(context: Context): String {
-        if (!QuickControls.enabled(context)) return "Off"
-        if (!NotificationAccess.allowed(context)) return "Notifications are blocked"
-        val rows = QuickControls.Group.entries.filter { QuickControls.shown(context, it) }
-        if (rows.isEmpty()) return "Nothing to show"
-        return rows.joinToString(", ") { name(it).lowercase() }.replaceFirstChar { it.uppercase() }
-    }
-
-    /** A setting in a word, for the card's line. */
-    private fun name(group: QuickControls.Group): String = when (group) {
-        QuickControls.Group.PERFORMANCE -> "Performance"
-        QuickControls.Group.FAN -> "Fan"
-        QuickControls.Group.CHARGE -> "Charging"
+    /** The card's line: when the notification is up, or why there is none. */
+    fun status(context: Context): String = when {
+        !NotificationAccess.allowed(context) -> "Notifications are blocked"
+        QuickControls.enabled(context) && QuickControls.Group.entries.any { QuickControls.shown(context, it) } ->
+            "Always shown"
+        else -> "Shown while a feature is on"
     }
 
     private fun choices(group: QuickControls.Group): String = when (group) {
         QuickControls.Group.PERFORMANCE -> "Balanced, Performance, Extreme and Ultra"
-        QuickControls.Group.FAN -> "Off, automatic, or a level from 1 to 5"
+        QuickControls.Group.FAN -> "Automatic, or a level from 1 to 5"
         QuickControls.Group.CHARGE -> "Off, in games, or always"
+        QuickControls.Group.LIGHTS -> "The fan, logo and trigger lights"
     }
 
     /**
-     * Puts the notification up or takes it down. Turning it on is also what asks Android to let
-     * the app show one. This page's switch does it, and so does the card on the last page of the
-     * first-run guide.
+     * Has the notification stay up, or only be up while something runs. Turning it on is also what
+     * asks Android to let the app show one. This page's switch does it, and so does the card on the
+     * last page of the first-run guide.
      */
     fun turn(activity: Activity, on: Boolean) {
         QuickControls.setEnabled(activity, on)
@@ -49,42 +43,36 @@ internal object QuickControlsSettings {
             NotificationAccess.openSettings(activity)
         } else {
             host.requestNotifications { allowed ->
-                if (allowed) QuickControls.sync(activity)
+                if (allowed) AppNotice.sync(activity)
                 else UiToast.error(activity, "Notifications are blocked for this app")
             }
         }
     }
 
-    /** The switch that puts the notification up and takes it down. See [turn]. */
-    private fun masterSwitch(activity: Activity, onChanged: (Boolean) -> Unit = {}): MaterialSwitch =
-        MaterialSwitch(activity).apply {
-            isChecked = QuickControls.enabled(activity)
-            setOnCheckedChangeListener { _, checked ->
-                turn(activity, checked)
-                onChanged(checked)
-            }
-        }
-
     fun build(page: LinearLayout, activity: Activity, m3: M3) {
-        lateinit var section: SwitchSection
-
-        // Shown only while the switch is on and Android is not letting the notification through:
-        // the one case where the switch says one thing and the shade another.
+        // Shown only while Android is not letting the notification through.
         val blocked = blockedCard(activity, m3)
+        page.addView(blocked)
 
-        val master = masterSwitch(activity) { checked -> section.setExpanded(checked) }
-        section = m3.sectionWithSwitch(
-            "Quick controls", master, Icons.NOTIFICATION,
-            "Keep these controls in the notification shade"
-        )
-        section.addView(blocked)
-        section.addView(m3.groupHeader("Controls"))
+        val always = MaterialSwitch(activity).apply {
+            isChecked = QuickControls.enabled(activity)
+            setOnCheckedChangeListener { _, checked -> turn(activity, checked) }
+        }
+        page.addView(m3.groupHeader("Notification"))
+        page.addView(m3.row(
+            title = "Always show",
+            supporting = "Also when no feature is on",
+            glyph = Icons.NOTIFICATION,
+            trailing = always,
+            onClick = { always.toggle() }
+        ))
+        page.addView(m3.groupHeader("Controls"))
         for (group in QuickControls.Group.entries) {
             val switch = MaterialSwitch(activity).apply {
                 isChecked = QuickControls.shown(activity, group)
                 setOnCheckedChangeListener { _, checked -> QuickControls.setShown(activity, group, checked) }
             }
-            section.addView(m3.row(
+            page.addView(m3.row(
                 title = group.title,
                 supporting = choices(group),
                 glyph = group.glyph,
@@ -92,31 +80,28 @@ internal object QuickControlsSettings {
                 onClick = { switch.toggle() }
             ))
         }
-        section.addView(m3.groupHeader("Android"))
-        section.addView(m3.row(
+        page.addView(m3.groupHeader("Android"))
+        page.addView(m3.row(
             title = "Notification settings",
             supporting = "Android's settings for this notification",
             glyph = Icons.SETTINGS,
             onClick = { NotificationAccess.openSettings(activity) }
         ))
-        section.setExpanded(master.isChecked, animate = false)
-        page.addView(section)
 
-        page.addView(pageNote(activity, "Expand the notification to change a setting."))
-        page.addView(pageNote(activity,
-            "If you swipe it away, it comes back when you reopen the app.", Icons.NOTIFICATION))
+        page.addView(pageNote(activity, "Every feature shares this one notification.", Icons.NOTIFICATION))
+        page.addView(pageNote(activity, "Tap a fan bar to set its level. Tap it again to turn the fan off.", Icons.FAN))
+        page.addView(pageNote(activity, "If you swipe it away, it comes back when you open the app or turn on a feature."))
         page.addView(pageNote(activity, "Needs root on a RedMagic 10 Pro.", Icons.ROOT))
 
         // Allowing notifications happens in Android's own screens, which say nothing to this page
         // when it comes back. So it looks.
         whileShown(page) {
-            val on = QuickControls.enabled(activity)
-            val stuck = on && !NotificationAccess.allowed(activity)
+            val stuck = !NotificationAccess.allowed(activity)
             val wanted = if (stuck) View.VISIBLE else View.GONE
             if (blocked.visibility != wanted) {
                 blocked.visibility = wanted
                 // Just allowed: the notification can go up now.
-                if (!stuck && on) QuickControls.sync(activity)
+                if (!stuck) AppNotice.sync(activity)
             }
         }
     }

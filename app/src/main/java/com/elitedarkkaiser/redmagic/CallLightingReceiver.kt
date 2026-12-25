@@ -10,6 +10,8 @@ class CallLightingReceiver : BroadcastReceiver() {
         if (intent?.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
         if (!CallLightingState.isEnabled(context)) return
 
-        HardwareServiceActions.startCallLighting(context)
+        if (HardwareServiceActions.startCallLighting(context)) return
+        // Not as a foreground service from here, but it may still be let run for the call.
+        runCatching { context.startService(Intent(context, CallLightingService::class.java)) }
     }
 }

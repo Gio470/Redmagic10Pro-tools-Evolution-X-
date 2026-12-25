@@ -67,7 +67,8 @@ object ColorPaletteDialog {
             current = colour
             syncing = true
             renderSwatch()
-            if (from != "wheel") wheel.setColor(colour)
+            // Black has no hue: read back from it, the slider would lose the picked colour.
+            if (from != "wheel" && from != "slider") wheel.setColor(colour)
             if (from != "hex") {
                 // Touching any other control ends the hex edit. Without this the field keeps focus
                 // after typing, and the guard below would then leave it showing a stale value for
@@ -94,11 +95,8 @@ object ColorPaletteDialog {
             initialValueRange = 0f..100f,
             onValueChange = { raw ->
                 if (!syncing) {
-                    val hsv = FloatArray(3)
-                    Color.colorToHSV(current, hsv)
-                    hsv[2] = raw / 100f
-                    wheel.setValue(hsv[2])
-                    apply(Color.HSVToColor(hsv), from = "slider")
+                    wheel.setValue(raw / 100f)
+                    apply(wheel.color, from = "slider")
                 }
             }
         )
@@ -143,13 +141,11 @@ object ColorPaletteDialog {
             }
         }
 
-        // Everything above the buttons, in one column that scrolls. The wheel alone is most of a
-        // screen tall, so without this the buttons sat below the bottom of the sheet -- which is
-        // why there was no way to apply anything.
+        // Everything above the buttons, in one column that scrolls, so that they stay on screen.
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             // Takes the initial focus so the hex field does not, which would open the keyboard
-            // over the wheel the moment the sheet appears.
+            // over the wheel the moment the page appears.
             isFocusableInTouchMode = true
 
             addView(LinearLayout(activity).apply {
@@ -167,7 +163,7 @@ object ColorPaletteDialog {
                 "Left: the colour you picked. Right: the accent colour it creates."
             ))
             // Fixed and centred rather than full width: the view squares itself to whatever width
-            // it is given, so MATCH_PARENT made it as tall as the sheet was wide.
+            // it is given, so MATCH_PARENT made it as tall as the page was wide.
             addView(wheel, LinearLayout.LayoutParams(m3.dp(232), m3.dp(232)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
             })
@@ -187,12 +183,7 @@ object ColorPaletteDialog {
 
         lateinit var dialog: Panel
 
-        // Reset at one end, Apply at the other, with the gap between them doing the spacing. The
-        // stock button row right-aligns everything, and three buttons of this width overflowed it
-        // -- Apply, being last, was the one pushed off the edge. Cancel is gone with it: a sheet
-        // closes on a swipe or a tap outside, which is how every other dialog here is dismissed.
-        // Reset at one end, Apply at the other. The row that right-aligned all three is what
-        // pushed Apply off the edge of the screen once; actionRow pins each end instead.
+        // Reset at one end, Apply at the other.
         val buttons = M3Dialog.actionRow(
             activity,
             // Back to the palette baked into the theme, which is what "no colour picked" means.
@@ -209,8 +200,7 @@ object ColorPaletteDialog {
         )
 
         val panel = M3Dialog.panel(activity).apply {
-            // Whatever is left over the buttons, which is what the cap here was reaching for by
-            // guessing a share of the screen back when this was a sheet.
+            // The rest of the page, over the buttons.
             addView(M3Dialog.scroll(activity, content), LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
             ))

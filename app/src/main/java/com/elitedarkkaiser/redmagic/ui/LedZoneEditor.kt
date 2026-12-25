@@ -1,6 +1,6 @@
 package com.elitedarkkaiser.redmagic.ui
 
-import android.content.Context
+import android.app.Activity
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.elitedarkkaiser.redmagic.HardwareController
+import com.elitedarkkaiser.redmagic.LedColor
 import com.elitedarkkaiser.redmagic.state.LedState
 
 /** Immediate animation and palette choices, shared by normal and automatic lighting pages. */
@@ -24,7 +25,7 @@ internal object LedZoneEditor {
         listOf(9, 7, 7, 9), listOf(8, 6, 6, 8), listOf(6, 3, 3, 6), listOf(4, 5, 5, 4)
     )
 
-    fun create(context: Context, title: String, initial: LedState, fan: Boolean = false,
+    fun create(context: Activity, title: String, initial: LedState, fan: Boolean = false,
         allowOff: Boolean = true, onChanged: (LedState) -> Unit): LinearLayout {
         val m3 = M3(context)
         var state = initial
@@ -44,7 +45,8 @@ internal object LedZoneEditor {
                 val effect = if (state.effect.startsWith("preset:")) "Multicolour preset"
                     else state.effect.replaceFirstChar { it.uppercase() }
                 val colour = colours.firstOrNull { it.id == state.color }?.name
-                    ?: if (state.color >= 10) "Multicolour" else null
+                    ?: if (LedColor.isCustom(state.color)) "Custom colour"
+                    else if (state.color >= 10) "Multicolour" else null
                 listOfNotNull(effect, colour).joinToString(" · ")
             }
             swatches.forEach { it() }
@@ -106,18 +108,25 @@ internal object LedZoneEditor {
             }
         }
 
-        panel.addView(M3Dialog.sectionLabel(context, "Colours"))
+        panel.addView(M3Dialog.sectionLabel(context, "Colours").apply {
+            setTag(com.elitedarkkaiser.redmagic.R.id.page_colours, true)
+        })
         rows(colours.map { colour ->
             swatch(colour.name, listOf(colour.id), { state.color == colour.id && !state.effect.startsWith("preset:") }) {
                 model.colour(colour.id)
             }
         })
+        val custom = LedCustomColorUi(context, { state.color }) { model.colour(it) }
+        swatches += { custom.refresh(enabled = !allowOff || state.enabled) }
         if (fan) {
             rows(HardwareController.FAN_LED_PATTERNS.map { (id, palette) ->
                 swatch("Colour pattern $id", palette, { state.color == id && !state.effect.startsWith("preset:") }) {
                     model.colour(id)
                 }
             })
+        }
+        panel.addView(custom.view)
+        if (fan) {
             panel.addView(M3Dialog.sectionLabel(context, "Multicolour presets"))
             rows(presets.mapIndexed { index, palette ->
                 val effect = "preset:0x300210${index + 1}"

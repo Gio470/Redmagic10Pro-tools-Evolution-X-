@@ -2,13 +2,13 @@ package com.elitedarkkaiser.redmagic.ui
 
 import android.content.Context
 import android.content.res.Configuration
+import com.elitedarkkaiser.redmagic.ui.phone3d.PhoneFinish
 
 /**
  * Appearance settings, modelled on NPatch's Appearance & Theme card.
  *
  * Read on the way into the Activity ([applyNightMode] runs from attachBaseContext) and when the
- * glass bar is composed, so changing one takes effect on the next Activity — every setter's caller
- * recreates.
+ * glass bar is composed.
  */
 object ThemePrefs {
     private const val PREFS = "appearance"
@@ -22,6 +22,7 @@ object ThemePrefs {
     private const val KEY_CUSTOM_PRIMARY = "custom_primary_color"
     private const val KEY_DOCKED_BAR = "docked_bar"
     private const val KEY_PALETTE_STYLE = "palette_style"
+    private const val KEY_PHONE_FINISH = "phone_finish"
 
     const val MODE_SYSTEM = 0
     const val MODE_LIGHT = 1
@@ -101,6 +102,14 @@ object ThemePrefs {
 
     fun setBackgroundAnimation(context: Context, name: String) {
         prefs(context).edit().putString(KEY_BACKGROUND_ANIMATION, name).apply()
+    }
+
+    /** What the 3D phone looks like. Set it through PhoneLive.finishSet, which redraws the phone too. */
+    fun phoneFinish(context: Context): PhoneFinish =
+        PhoneFinish.of(prefs(context).getString(KEY_PHONE_FINISH, null))
+
+    fun setPhoneFinish(context: Context, finish: PhoneFinish) {
+        prefs(context).edit().putString(KEY_PHONE_FINISH, finish.id).apply()
     }
 
     /**

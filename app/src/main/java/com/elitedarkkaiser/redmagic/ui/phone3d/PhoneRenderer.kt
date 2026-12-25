@@ -62,6 +62,10 @@ internal class PhoneRenderer(
     private var lastVsync = 0L
     private var lastDraw = 0L
 
+    /** Where the frame last sent off has each of the phone's parts. */
+    @Volatile var parts: FloatArray? = null
+        private set
+
     private var program = 0
     private val uniforms = HashMap<String, Int>()
     private var model: PhoneModel? = null
@@ -160,7 +164,8 @@ internal class PhoneRenderer(
     private fun draw(dt: Float) {
         val model = model ?: return
         if (width <= 0 || height <= 0) return
-        scene.step(dt, width.toFloat() / height, model.scale, frame)
+        val finish = model.finishes[PhoneLive.finish.id] ?: model.finishes.getValue(PhoneFinish.LIGHTSPEED.id)
+        scene.step(dt, width.toFloat() / height, model.scale, finish, frame)
 
         GLES30.glViewport(0, 0, width, height)
         GLES30.glClearColor(0f, 0f, 0f, 0f)
@@ -179,9 +184,9 @@ internal class PhoneRenderer(
         GLES30.glUniform3fv(at("uFanB"), 1, frame.fan, 3)
         GLES30.glUniform3fv(at("uFanC"), 1, frame.fan, 6)
         GLES30.glUniform3fv(at("uFanD"), 1, frame.fan, 9)
+        GLES30.glUniform3fv(at("uHoles"), model.holes.size / 3, model.holes, 0)
         GLES30.glUniform1f(at("uFanLevel"), frame.fanLevel)
-        GLES30.glUniform1f(at("uFanTurn"), frame.fanTurn)
-        GLES30.glUniform1f(at("uFanComet"), frame.fanComet)
+        GLES30.glUniform4fv(at("uFanLit"), 1, frame.fanLit, 0)
         GLES30.glUniform3fv(at("uLogoColor"), 1, frame.logo, 0)
         GLES30.glUniform1f(at("uLogoLevel"), frame.logoLevel)
         GLES30.glUniform3fv(at("uTriggerColor"), 1, frame.trigger, 0)
@@ -191,7 +196,7 @@ internal class PhoneRenderer(
 
         var blending = false
         model.parts.forEachIndexed { index, part ->
-            val material = part.material
+            val material = finish.materials[index] ?: return@forEachIndexed
             if (material.blend && !blending) {
                 // Laid over what is drawn already, without hiding anything still to come.
                 blending = true
@@ -220,6 +225,7 @@ internal class PhoneRenderer(
         GLES30.glBindVertexArray(0)
         GLES30.glDepthMask(true)
 
+        parts = frame.parts
         if (!EGL14.eglSwapBuffers(display, eglSurface)) {
             error("eglSwapBuffers failed: 0x${Integer.toHexString(EGL14.eglGetError())}")
         }
@@ -355,8 +361,9 @@ internal class PhoneRenderer(
         val ORIGIN = FloatArray(3)
         val UNIFORMS = listOf(
             "uViewProj", "uModel", "uLocal", "uEye", "uBase", "uMetal", "uRough", "uKind", "uScreen",
-            "uFanCentre", "uFanA", "uFanB", "uFanC", "uFanD", "uFanLevel", "uFanTurn", "uFanComet",
+            "uFanCentre", "uFanA", "uFanB", "uFanC", "uFanD", "uFanLevel", "uFanLit",
             "uLogoColor", "uLogoLevel", "uTriggerColor", "uTriggerLevel", "uBlur", "uBlurTurn",
+            "uHoles",
         )
     }
 }

@@ -71,13 +71,14 @@ internal object PartsPolicy {
      * notification shade and app switching briefly put another app on top; without this the fan
      * floor would switch off and on with every sample.
      */
-    class GameHold(private val graceMs: Long = 8_000) {
+    class GameHold {
         private var lastSeen = Long.MIN_VALUE / 2
         fun update(now: Long, inGame: Boolean, screenOn: Boolean): Boolean {
             if (!screenOn) { lastSeen = Long.MIN_VALUE / 2; return false }
             if (inGame) lastSeen = now
-            return now - lastSeen < graceMs
+            return now - lastSeen < GRACE_MS
         }
+        private companion object { const val GRACE_MS = 8_000L }
     }
     fun fanFloor(screenOn: Boolean, game: Boolean, gamesEnabled: Boolean, fast: Boolean, fastEnabled: Boolean,
         profile: PerformanceProfile, level: Int, pausedForCall: Boolean): Int {
@@ -91,7 +92,7 @@ internal object PartsPolicy {
 /** Tracks the normal fan request underneath temporary game/charging/performance minimums. */
 internal class FanOverrideState {
     @Volatile var floor = 0; private set
-    var base = 0; private set
+    @Volatile var base = 0; private set
     private var lastNonzero = 3
     fun transition(minimum: Int, snapshot: Int? = null): Int {
         val next = minimum.coerceIn(0, 5)

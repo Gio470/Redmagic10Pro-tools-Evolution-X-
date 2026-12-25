@@ -10,8 +10,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class TriggerRootService : Service() {
 
+    companion object {
+        /** Whether the triggers are switched on in this app. The stock system has the sensors on regardless. */
+        @Volatile var active = false
+            internal set
+
+        @Volatile var running = false
+            private set
+    }
+
     private var rightTriggerUnlockedUntil: Long = 0L
-    private var running = true
+    @Volatile private var listening = true
+    private val readers = java.util.concurrent.CopyOnWriteArrayList<Process>()
+    private val readerPids = java.util.concurrent.CopyOnWriteArrayList<Int>()
 
     private var leftUnlockArmedAt = 0L
     private var leftUnlockedUntil = 0L
@@ -32,11 +43,13 @@ class TriggerRootService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-
-        HardwareController.enableTriggers()
+        running = true
+        active = AppNotice.hold(this)
+        if (!active) return
         android.util.Log.d("TRIGGER", "TriggerRootService onCreate")
-        startReader(findTriggerEvent("nubia_tgk_aw_sar0_ch0"), "left_trigger")
-        startReader(findTriggerEvent("nubia_tgk_aw_sar1_ch0"), "right_trigger")
+        HardwareServiceActions.write { if (listening) HardwareController.enableTriggers() }
+        startReader("nubia_tgk_aw_sar0_ch0", "left_trigger")
+        startReader("nubia_tgk_aw_sar1_ch0", "right_trigger")
     }
 
     private fun findTriggerEvent(triggerName: String): String {
@@ -52,11 +65,6 @@ class TriggerRootService : Service() {
     }
 
     private fun prefs() = getSharedPreferences("triggers", MODE_PRIVATE)
-
-    private fun isScreenInteractive(): Boolean {
-        val powerManager = getSystemService(POWER_SERVICE) as android.os.PowerManager
-        return powerManager.isInteractive
-    }
 
     private fun getAction(key: String): String {
         val value = prefs().getString(key, "NONE") ?: "NONE"
@@ -153,11 +161,11 @@ class TriggerRootService : Service() {
             try {
                 Thread.sleep(HOLD_REPEAT_START_MS)
 
-                if (running && flag.get()) {
+                if (listening && flag.get()) {
                     hapticHoldStart()
                 }
 
-                while (running && flag.get() && !com.elitedarkkaiser.redmagic.gametrigger.GameTrigger.ownsTriggers()) {
+                while (listening && flag.get() && !com.elitedarkkaiser.redmagic.gametrigger.GameTrigger.ownsTriggers()) {
                     if (prefKey == "right_trigger" && !isRightUnlocked()) {
                         break
                     }
@@ -245,6 +253,7 @@ class TriggerRootService : Service() {
     }
 
     private fun handleLeftIntentUnlock(): Boolean {
+        if (!prefs().getBoolean("intent_unlock_right_trigger", false)) return true
         val requiredTaps = leftIntentUnlockTapCountRequired()
         if (requiredTaps <= 1) {
             return true
@@ -287,7 +296,7 @@ class TriggerRootService : Service() {
         }
         android.util.Log.d("TRIGGER", "LEFT DOWN device=" + device + " line=" + line)
 
-        if (!isScreenInteractive()) {
+        if (!HardwareScreenPolicy.isScreenInteractive(this)) {
             android.util.Log.d("TRIGGER", "LEFT ignored because screen is off")
             return
         }
@@ -314,7 +323,7 @@ class TriggerRootService : Service() {
         }
         android.util.Log.d("TRIGGER", "RIGHT DOWN device=" + device + " line=" + line)
 
-        if (!isScreenInteractive()) {
+        if (!HardwareScreenPolicy.isScreenInteractive(this)) {
             android.util.Log.d("TRIGGER", "RIGHT ignored because screen is off")
             return
         }
@@ -354,15 +363,29 @@ class TriggerRootService : Service() {
             line.contains(" value 0")
     }
 
-    private fun startReader(device: String, prefKey: String) {
+    private fun keepPid(line: String?): Boolean {
+        if (line == null || !line.startsWith("TRIGGER_PID ")) return false
+        line.substringAfter(' ').trim().toIntOrNull()?.takeIf { it > 1 }?.let { readerPids += it }
+        return true
+    }
+
+    private fun startReader(sensor: String, prefKey: String) {
         Thread {
             try {
+                val device = findTriggerEvent(sensor)
+                if (!listening) return@Thread
                 android.util.Log.d("TRIGGER", "startReader device=" + device + " key=" + prefKey)
-                val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "getevent -l " + device))
+                val process = Runtime.getRuntime().exec(arrayOf("su", "-c", "echo TRIGGER_PID \$\$; exec getevent -l " + device))
                 val reader = BufferedReader(InputStreamReader(process.inputStream))
+                // Its number first: only by that can it be ended, however soon this is switched off.
+                keepPid(reader.readLine())
+                readers += process
 
-                while (running) {
+                while (listening) {
                     val line = reader.readLine() ?: break
+                    if (keepPid(line)) continue
+                    // Switched off while waiting for this one, which is for whoever reads them now.
+                    if (!listening) break
 
                     android.util.Log.d("TRIGGER", "raw device=$device key=$prefKey line=$line")
 
@@ -377,17 +400,35 @@ class TriggerRootService : Service() {
                     }
                 }
             } catch (t: Throwable) {
-                android.util.Log.e("TRIGGER", "startReader failed for " + device + ": " + t)
+                android.util.Log.e("TRIGGER", "startReader failed for " + sensor + ": " + t)
             }
+            // Switched off while this was starting, when onDestroy had nothing to end yet.
+            if (!listening) endReaders()
         }.start()
     }
 
     override fun onDestroy() {
+        active = false
         running = false
+        listening = false
+        endReaders()
         stopRepeater("left_trigger")
         stopRepeater("right_trigger")
         android.util.Log.d("TRIGGER", "TriggerRootService onDestroy")
+        AppNotice.released(this)
         super.onDestroy()
+    }
+
+    /** As root, too: with the sensors off a reader waits for ever and does not notice its shell is gone. */
+    private fun endReaders() {
+        val pids = readerPids.toList()
+        readers.forEach { runCatching { it.destroy() } }
+        if (pids.isEmpty()) return
+        HardwareServiceActions.write {
+            RootShell.exec(pids.joinToString("; ") {
+                "case \$(cat /proc/$it/cmdline 2>/dev/null) in *getevent*) kill $it ;; esac"
+            })
+        }
     }
 }
 

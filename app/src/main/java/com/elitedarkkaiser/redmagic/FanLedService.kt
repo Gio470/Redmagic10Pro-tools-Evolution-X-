@@ -1,14 +1,10 @@
 package com.elitedarkkaiser.redmagic
 
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -16,9 +12,6 @@ import android.os.Looper
 class FanLedService : Service() {
 
     companion object {
-        private const val CHANNEL_ID = "fan_led_service_channel"
-        private const val NOTIF_ID = 1102
-
         /** Whether it is up, for whoever would start it only to have it write everything again. */
         @Volatile var running = false
             private set
@@ -26,25 +19,31 @@ class FanLedService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var cycleRunnable: Runnable? = null
+    private val reapply = Runnable { reapplySavedLedState() }
+    private val steps = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private var refused = false
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    handler.removeCallbacks(reapply)
                     if (ChargingLedState.isEnabled(this@FanLedService) &&
                         ChargingLedState.isChargingNow(this@FanLedService)
                     ) {
                         ChargingLedState.setActive(this@FanLedService, true)
                         ChargingLedState.applyChargingProfile(this@FanLedService)
+                    } else if (LedOwnership.current(this@FanLedService) == LedOwner.CALL) {
+                        // A call keeps its lights on with the screen off.
+                        stopColorCycle()
                     } else {
                         turnOffAllManagedLeds()
                     }
                 }
                 Intent.ACTION_SCREEN_ON,
                 Intent.ACTION_USER_PRESENT -> {
-                    handler.postDelayed({
-                        reapplySavedLedState()
-                    }, 1500)
+                    handler.removeCallbacks(reapply)
+                    handler.postDelayed(reapply, 1500)
                 }
             }
         }
@@ -53,16 +52,17 @@ class FanLedService : Service() {
     override fun onCreate() {
         super.onCreate()
         running = true
+        // Refused where the system brings this back by itself while the app is out of sight.
+        refused = !AppNotice.hold(this)
+        if (refused) return
         ChargingLedRecovery.repairStaleChargingOwnership(this)
-        createNotificationChannel()
-        startForeground(NOTIF_ID, buildNotification("Keeping your LED settings applied"))
         registerFanLedReceiver()
-        reapplySavedLedState()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (refused) return START_NOT_STICKY
         reapplySavedLedState()
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     override fun onDestroy() {
@@ -73,6 +73,8 @@ class FanLedService : Service() {
         }
         stopColorCycle()
         handler.removeCallbacksAndMessages(null)
+        steps.shutdown()
+        AppNotice.released(this)
         super.onDestroy()
     }
 
@@ -109,9 +111,7 @@ class FanLedService : Service() {
                     waiting = false
                     val color = colors[index % colors.size]
                     index++
-                    Thread {
-                        if (cycleSelected() && mayCycleNow()) HardwareController.setFanLedEffect(effectName, color, keepLit = true)
-                    }.start()
+                    steps.execute { step(effectName, color) }
                 } else if (!waiting) {
                     waiting = true
                     HardwareController.remark("colour cycle waiting: ${lightsHeldBy()}")
@@ -119,6 +119,14 @@ class FanLedService : Service() {
                 handler.postDelayed(this, periodMs)
             }
         }.also { handler.post(it) }
+    }
+
+    private fun step(effect: String, color: Int) {
+        fun lit() = HardwareScreenPolicy.isScreenInteractive(this)
+        if (!lit() || !cycleSelected() || !mayCycleNow()) return
+        HardwareController.setFanLedEffect(effect, color)
+        // The screen went off while that was being written, which may have been after the light was.
+        if (!lit() && LedOwnership.current(this) == LedOwner.NORMAL) HardwareController.turnFanLedOff()
     }
 
     private fun cycleSelected(): Boolean {
@@ -151,17 +159,19 @@ class FanLedService : Service() {
     }
 
     private fun reapplySavedLedState() {
-        val prefs = getSharedPreferences("redmagic_hw_controls_prefs", Context.MODE_PRIVATE)
-
-        val fanEnabled = prefs.getBoolean("fan_led_enabled", false)
-        val fanEffect = prefs.getString("fan_led_effect", "steady") ?: "steady"
-        val fanColor = prefs.getInt("fan_led_color", 5)
+        // The screen coming on brings this back. Until then nothing of it is to shine, and what a
+        // call has left on goes off; lights that are charging's or a call's are not touched.
+        if (!HardwareScreenPolicy.isScreenInteractive(this)) {
+            val charging = ChargingLedState.isEnabled(this) && ChargingLedState.isChargingNow(this)
+            if (!charging && LedOwnership.current(this) == LedOwner.NORMAL) turnOffAllManagedLeds()
+            return
+        }
+        val fan = savedFanLedStateStorage(this)
 
         // Ahead of the check below: the rotation looks for itself, each step, at who has the
         // lights, so it is set going whoever that is right now.
         stopColorCycle()
-        val cycling = fanEnabled && fanColor == FanLedCycle.CYCLE_COLOR
-        if (cycling) startColorCycle(fanEffect)
+        if (fan.enabled && fan.color == FanLedCycle.CYCLE_COLOR) startColorCycle(fan.effect)
 
         if (!LedOwnership.canNormalApply(this)) {
             android.util.Log.i(
@@ -172,94 +182,15 @@ class FanLedService : Service() {
             return
         }
 
-        val logoEnabled = prefs.getBoolean("logo_led_enabled", false)
-        val logoEffect = prefs.getString("logo_led_effect", "steady") ?: "steady"
-        val logoColor = prefs.getInt("logo_led_color", 1)
-
-        val shoulderEnabled = prefs.getBoolean("shoulder_led_enabled", false)
-        val shoulderEffect = prefs.getString("shoulder_led_effect", "breathe") ?: "breathe"
-        val shoulderColor = prefs.getInt("shoulder_led_color", 8)
-
-        if (fanEnabled) {
-            when {
-                cycling -> Unit
-                // No setFanLedEnabled(true) first: there is no enable for this zone, so that call
-                // is a plain green write, and the preset that follows has to undo it.
-                fanEffect.startsWith("preset:") ->
-                    HardwareController.setFanLedStockPreset(fanEffect.removePrefix("preset:"))
-                else -> HardwareController.setFanLedEffect(fanEffect, fanColor)
-            }
-        } else {
-            HardwareController.setFanLedEnabled(false)
-        }
-
-        if (logoEnabled) {
-            HardwareController.setLogoLedEffect(logoEffect, logoColor)
-        } else {
-            HardwareController.setLogoLedEnabled(false)
-        }
-
-        if (shoulderEnabled) {
-            HardwareController.setShoulderLedEffect(shoulderEffect, shoulderColor)
-        } else {
-            HardwareController.setShoulderLedEnabled(false)
-        }
-
-        if (fanEnabled || logoEnabled || shoulderEnabled) {
-            updateNotification(
-                "Fan: " +
-                    (if (fanEnabled) "on" else "off") +
-                    " · Logo: " +
-                    (if (logoEnabled) "on" else "off") +
-                    " · Triggers: " +
-                    (if (shoulderEnabled) "on" else "off")
-            )
-        } else {
-            stopSelf()
-        }
+        NormalLights.write(this)
+        if (!NormalLights.wanted(this)) AppNotice.end(this)
     }
 
     private fun turnOffAllManagedLeds() {
         // Or the rotation keeps writing colours over the off state, with the screen off.
         stopColorCycle()
-        HardwareController.setFanLedEnabled(false)
-        HardwareController.setLogoLedEnabled(false)
-        HardwareController.setShoulderLedEnabled(false)
-    }
-
-    private fun buildNotification(text: String): Notification {
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            Notification.Builder(this)
-        }
-
-        return builder
-            .setContentTitle("Redmagic Tools")
-            .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_menu_manage)
-            .setOngoing(true)
-            .build()
-    }
-
-    private fun updateNotification(text: String) {
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIF_ID, buildNotification(text))
-    }
-
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "LED Persistence Service",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Keeps your LED settings applied"
-            }
-
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(channel)
-        }
+        HardwareController.turnFanLedOff()
+        HardwareController.turnLogoLedOff()
+        HardwareController.turnShoulderLedOff()
     }
 }
-

@@ -50,10 +50,10 @@ internal object PartsRuntime {
             check(android.os.Build.MODEL.equals("NX789J", true) || android.os.Build.DEVICE.equals("NX789J", true)) {
                 "These device controls require a RedMagic 10 Pro (NX789J)"
             }
-            c.startForegroundService(Intent(c, PartsService::class.java))
+            com.elitedarkkaiser.redmagic.AppNotice.start(c, PartsService::class.java)
         }
         else {
-            c.stopService(Intent(c, PartsService::class.java))
+            com.elitedarkkaiser.redmagic.AppNotice.stop(c, PartsService::class.java)
             val alarm = android.app.PendingIntent.getBroadcast(c, 0, Intent(c, PartsAlarmReceiver::class.java),
                 android.app.PendingIntent.FLAG_NO_CREATE or android.app.PendingIntent.FLAG_IMMUTABLE)
             if (alarm != null) c.getSystemService(android.app.AlarmManager::class.java).cancel(alarm)

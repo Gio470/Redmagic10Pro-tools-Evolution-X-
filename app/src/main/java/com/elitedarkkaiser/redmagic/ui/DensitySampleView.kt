@@ -10,7 +10,7 @@ import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 
 /** Illustrative controls that reflow inside the display density preview. */
-internal class DensitySampleView(context: Context, fillViewport: Boolean = false) : LinearLayout(context) {
+internal class DensitySampleView(context: Context) : LinearLayout(context) {
     private val m3 = M3(context)
     private val shell = GradientDrawable().apply { cornerRadius = m3.dp(24).toFloat() }
     private val heading = label("Redmagic Tools", M3.Type.titleMedium)
@@ -85,14 +85,16 @@ internal class DensitySampleView(context: Context, fillViewport: Boolean = false
         }, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { topMargin = m3.dp(12) })
 
-        if (fillViewport) addView(View(context), LayoutParams(1, 0, 1f))
+        addView(View(context), LayoutParams(1, 0, 1f))
         nav.background = navShape
         nav.gravity = Gravity.CENTER_VERTICAL
         nav.setPadding(m3.dp(4), m3.dp(4), m3.dp(4), m3.dp(4))
-        listOf("Home", "Hardware", "Software", "Settings").forEach { name ->
+        listOfNotNull("Home", "Hardware", "Software",
+            "RedMagic OS".takeIf { com.elitedarkkaiser.redmagic.HardwareController.onRedMagicOs }, "Settings").forEach { name ->
             nav.addView(label(name, M3.Type.labelSmall).apply {
                 gravity = Gravity.CENTER
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 navLabels += this
             }, LayoutParams(0, m3.dp(32), 1f))
         }
@@ -116,50 +118,32 @@ internal class DensitySampleView(context: Context, fillViewport: Boolean = false
 
     /** Render using the app's current palette. */
     fun renderCurrentTheme() {
-        renderColors(ColorUtils.calculateLuminance(m3.surface) < 0.5) { name ->
-            when (name) {
-                "background" -> m3.surface
-                "on_surface" -> m3.onSurface
-                "on_surface_variant" -> m3.onSurfaceVariant
-                "primary" -> m3.primary
-                "on_primary" -> m3.onPrimary
-                "primary_container" -> m3.primaryContainer
-                "on_primary_container" -> m3.onPrimaryContainer
-                "secondary_container" -> m3.secondaryContainer
-                "on_secondary_container" -> m3.onSecondaryContainer
-                "surface_variant" -> m3.surfaceContainerHigh
-                "outline_variant" -> m3.outlineVariant
-                else -> error("Unknown sample color role: $name")
-            }
-        }
-    }
-
-    private fun renderColors(dark: Boolean, role: (String) -> Int) {
-        val surface = role("background")
-        val onSurface = role("on_surface")
-        val secondaryText = role("on_surface_variant")
-        val primary = role("primary")
+        val dark = ColorUtils.calculateLuminance(m3.surface) < 0.5
+        val surface = m3.surface
+        val onSurface = m3.onSurface
+        val secondaryText = m3.onSurfaceVariant
+        val primary = m3.primary
         shell.setColor(surface)
-        shell.setStroke(m3.dp(1), role("outline_variant"))
+        shell.setStroke(m3.dp(1), m3.outlineVariant)
         heading.setTextColor(onSurface)
         caption.setTextColor(secondaryText)
         mode.text = if (dark) "Dark" else "Light"
         mode.setTextColor(primary)
-        tileSurfaces.forEach { it.setColor(role("surface_variant")) }
+        tileSurfaces.forEach { it.setColor(m3.surfaceContainerHigh) }
         tileTitles.forEach { it.setTextColor(onSurface) }
         tileDetails.forEach { it.setTextColor(secondaryText) }
-        tileIcons.forEach { it.setTextColor(role("on_primary_container")) }
-        iconSurfaces.forEach { it.setColor(role("primary_container")) }
+        tileIcons.forEach { it.setTextColor(m3.onPrimaryContainer) }
+        iconSurfaces.forEach { it.setColor(m3.primaryContainer) }
         primaryShape.setColor(primary)
-        primaryAction.setTextColor(role("on_primary"))
-        secondaryShape.setColor(role("secondary_container"))
-        secondaryAction.setTextColor(role("on_secondary_container"))
-        navShape.setColor(role("surface_variant"))
+        primaryAction.setTextColor(m3.onPrimary)
+        secondaryShape.setColor(m3.secondaryContainer)
+        secondaryAction.setTextColor(m3.onSecondaryContainer)
+        navShape.setColor(m3.surfaceContainerHigh)
         navLabels.forEachIndexed { index, text ->
-            text.setTextColor(if (index == 0) role("on_primary_container") else secondaryText)
+            text.setTextColor(if (index == 0) m3.onPrimaryContainer else secondaryText)
             text.background = if (index == 0) GradientDrawable().apply {
                 cornerRadius = m3.dp(16).toFloat()
-                setColor(role("primary_container"))
+                setColor(m3.primaryContainer)
             } else null
         }
         contentDescription = "${if (dark) "Dark" else "Light"} app preview. " +

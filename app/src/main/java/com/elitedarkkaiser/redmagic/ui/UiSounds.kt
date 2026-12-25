@@ -139,6 +139,13 @@ object UiSounds {
         enabledCache = enabled
     }
 
+    /** Goes by what is saved again, after it has been changed from outside. */
+    fun reload(context: Context) {
+        enabledCache = null
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PRESET, null)
+        setPreset(context, Preset.of(saved), preview = false)
+    }
+
     fun preset(context: Context): Preset =
         presetCache ?: Preset.of(
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PRESET, null)
@@ -227,12 +234,11 @@ object UiSounds {
 
     /**
      * Wraps a slider's value callback so it ticks, heard and felt, each time the thumb crosses a
-     * step: the slider's own steps when it has them, else one of [buckets] even divisions of its
+     * step: the slider's own steps when it has them, else one of twenty even divisions of its
      * range. [view] is the slider's own view, for the vibration.
      */
     class SliderTicker(
         private val context: Context,
-        private val buckets: Int = 20,
         private val view: () -> android.view.View?
     ) {
         private var last: Int? = null
@@ -240,7 +246,7 @@ object UiSounds {
         fun onValue(value: Float, range: ClosedFloatingPointRange<Float>, steps: Int = 0) {
             val span = range.endInclusive - range.start
             if (span <= 0f) return
-            val divisions = if (steps > 0) steps + 1 else buckets
+            val divisions = if (steps > 0) steps + 1 else 20
             val position = Math.round((value - range.start) / span * divisions)
             val previous = last
             last = position

@@ -25,6 +25,9 @@ object MotionPrefs {
     @Volatile
     private var cached: Preset? = null
 
+    /** Goes by what is saved again, after it has been changed from outside. */
+    fun reload() { cached = null }
+
     fun preset(context: Context): Preset =
         cached ?: Preset.fromKey(
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
@@ -105,11 +108,14 @@ object MotionPrefs {
         touch: android.view.View,
         target: android.view.View = touch,
         baseScale: Float,
-        claim: () -> Boolean = { false }
+        claim: () -> Boolean = { false },
+        /** Sees each event before [touch] does, and takes the gesture from it by answering true. */
+        first: (android.view.View, android.view.MotionEvent) -> Boolean = { _, _ -> false }
     ) {
         val x = SpringAnimation(target, SpringAnimation.SCALE_X)
         val y = SpringAnimation(target, SpringAnimation.SCALE_Y)
         touch.setOnTouchListener { v, event ->
+            val taken = first(v, event)
             when (event.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN ->
                     animateScale(target, x, y, pressing = true, target = pressedScale(v.context, baseScale))
@@ -117,7 +123,7 @@ object MotionPrefs {
                 android.view.MotionEvent.ACTION_CANCEL ->
                     animateScale(target, x, y, pressing = false, target = 1f)
             }
-            claim()
+            taken || claim()
         }
     }
 

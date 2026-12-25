@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <queries>
         <!-- Find installed HOME apps for third-party launcher recent-task hiding. -->
@@ -13,6 +12,9 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Whether this is RedMagic OS, and whether the app this one took over from is still here. -->
+        <package android:name="com.zte.mifavor.launcher" />
+        <package android:name="com.redmagic.control" />
     </queries>
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -24,20 +26,41 @@
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- Lets the app ask to be left off battery optimisation, so its services keep running. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Draws the saved L/R trigger targets over the running game (game trigger mapping). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Settings can turn everything off and then ask Android to remove the app. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <application
         android:name=".RedMagicApplication"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/full_backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.RedmagicTools">
 
+        <!-- The app is also an Xposed module, for the RedMagic OS tab. Without a framework that
+             has it turned on these do nothing. -->
+        <meta-data
+            android:name="xposedmodule"
+            android:value="true" />
+        <meta-data
+            android:name="xposeddescription"
+            android:value="@string/xposed_description" />
+        <meta-data
+            android:name="xposedminversion"
+            android:value="93" />
+        <meta-data
+            android:name="xposedscope"
+            android:resource="@array/xposed_scope" />
+
+        <!-- One copy only: a notification would open a second over the first, and the one
+             underneath would then save the settings it still holds over newer ones. -->
         <activity
             android:name=".MainActivity"
+            android:launchMode="singleTask"
             android:exported="true"
             android:configChanges="orientation|keyboardHidden|density|screenSize|smallestScreenSize|screenLayout|assetsPaths|uiMode">
             <intent-filter>
@@ -46,22 +69,12 @@
             </intent-filter>
         </activity>
 
-        <!-- Full-screen placement of the L/R trigger targets; handles its own rotation so the
-             pucks stay put as the user turns the phone to set each orientation's mapping. -->
-        <activity
-            android:name=".gametrigger.TriggerEditorActivity"
-            android:exported="false"
-            android:label="Place trigger targets"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen"
-            android:configChanges="orientation|keyboardHidden|density|screenSize|smallestScreenSize|screenLayout" />
-
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.USER_UNLOCKED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
@@ -99,14 +112,17 @@
 
     
         <receiver android:name=".parts.PartsAlarmReceiver" android:exported="false" />
-        <!-- Taps on the quick controls notification. Reached only through the notification's own
+        <!-- Taps on the notification. Reached only through the notification's own
              pending intents, so nothing outside the app can send to it. -->
         <receiver android:name=".QuickControlsReceiver" android:exported="false" />
         <service android:name=".parts.PartsService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-enabled performance, ambient display schedule and automatic cooling controls" />
         </service>
-        <service android:name=".TriggerRootService" android:exported="false" />
+        <service android:name=".TriggerRootService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled shoulder-trigger actions, read from the trigger sensors" />
+        </service>
         <service android:name=".MagicKeyService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-enabled physical Magic Key slider actions on custom ROMs" />
@@ -124,15 +140,23 @@
                 android:value="User-enabled shoulder-trigger mapping with root foreground detection while games run" />
         </service>
 
+        <service android:name=".crosshair.CrosshairService"
+            android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled crosshair drawn over the games the user chose" />
+        </service>
+
         <service android:name=".GameModeService" android:exported="false" />
 
-        <service android:name=".ChargingModeService" android:exported="false" />
+        <service android:name=".ChargingModeService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled lights while the charger is connected" />
+        </service>
 
-        <service android:name=".CallLightingService" android:exported="false" />
-
-
-
-
+        <service android:name=".CallLightingService" android:exported="false" android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled lights and fan pause during phone calls" />
+        </service>
 
         <receiver
             android:name=".CallLightingReceiver"

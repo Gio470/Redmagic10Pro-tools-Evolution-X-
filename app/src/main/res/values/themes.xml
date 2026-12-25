@@ -1,11 +1,8 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!--
-        The UI is hand-drawn (no XML layouts/Compose), so this theme's only job is to hand
-        MaterialColors.getColor(...) a real Material 3 / Material You color scheme to sample
-        from at runtime. This is the light half; values-night/themes.xml carries the dark one,
+        Hands MaterialColors.getColor(...) a real Material 3 colour scheme for whatever Palette
+        does not generate. This is the light half; values-night/themes.xml carries the dark one,
         and the DayNight parent is what lets the system setting pick between them.
-        RedMagicApplication applies dynamic (wallpaper-derived) colors on top when the device
-        supports it (Android 12+), else these seed tones are used.
     -->
     <style name="Theme.RedmagicTools" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">#3F5A7D</item>
@@ -36,18 +33,30 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <!-- Light surfaces need dark system-bar icons; values-night sets these the other way. -->
-        <item name="android:windowLightStatusBar" tools:targetApi="23">true</item>
-        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
         <item name="android:enforceStatusBarContrast" tools:targetApi="29">false</item>
         <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
         <!-- Use the full panel on a cutout device rather than letterboxing below it; the content
              pads itself by the cutout inset so nothing lands under the camera. -->
-        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27">shortEdges</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <!-- Android 12+ launch splash intentionally has no app icon or branding image. -->
         <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_empty</item>
         <item name="android:windowSplashScreenIconBackgroundColor" tools:targetApi="31">@android:color/transparent</item>
         <item name="android:windowSplashScreenBrandingImage" tools:targetApi="31">@drawable/splash_empty</item>
         <item name="android:windowSplashScreenBackground" tools:targetApi="31">?attr/colorSurface</item>
+    </style>
+
+    <!-- The trigger editor's window over a game. Translucent, which the blur behind it needs, and
+         floating, so the blur stays inside the window. -->
+    <style name="Theme.RedmagicTools.GlassPanel" parent="">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowElevation">0dp</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
     </style>
 </resources>
 

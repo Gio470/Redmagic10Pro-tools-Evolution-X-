@@ -19,6 +19,16 @@ internal object CoolingOverrides {
         return write(effective)
     }
     @Synchronized fun snapshot(enabled: Boolean, level: Int): Pair<Boolean, Int> = state.snapshot(enabled, level)
+    /** The fan as it was last chosen, read in one go: a minimum let go of halfway would be taken for it. */
+    @Synchronized fun readChosen(): Pair<Boolean, Int> {
+        val fan = HardwareController.readFanStatus()
+        return state.snapshot(fan.enabled, fan.level ?: 0)
+    }
+    /**
+     * The level chosen under the minimum in force, or null without one. Not synchronized: a write
+     * holds this object for as long as its shell takes, and this is asked on the main thread.
+     */
+    fun chosenUnderFloor(): Int? = if (floor > 0) state.base else null
     private fun remember() {
         if (floor > 0) context?.let { PartsPrefs.prefs(it).edit().putInt("fan_override_base", state.base).apply() }
     }

@@ -50,20 +50,20 @@ internal object LedPreview {
         return preview
     }
 
-    private fun apply(zone: LiveLedPreview.Zone, state: LedState) {
+    fun apply(zone: LiveLedPreview.Zone, state: LedState) {
         when (zone) {
             LiveLedPreview.Zone.FAN -> when {
-                !state.enabled -> HardwareController.setFanLedEnabled(false)
+                !state.enabled -> HardwareController.turnFanLedOff()
                 state.effect.startsWith("preset:") ->
                     HardwareController.setFanLedStockPreset(state.effect.removePrefix("preset:"))
                 else -> HardwareController.setFanLedEffect(state.effect, state.color)
             }
             LiveLedPreview.Zone.LOGO -> if (state.enabled)
                 HardwareController.setLogoLedEffect(state.effect, state.color)
-            else HardwareController.setLogoLedEnabled(false)
+            else HardwareController.turnLogoLedOff()
             LiveLedPreview.Zone.SHOULDER -> if (state.enabled)
                 HardwareController.setShoulderLedEffect(state.effect, state.color)
-            else HardwareController.setShoulderLedEnabled(false)
+            else HardwareController.turnShoulderLedOff()
         }
     }
 
@@ -76,20 +76,14 @@ internal object LedPreview {
             CallLightingState.isActive(context) -> Unit
             else -> {
                 if (!HardwareScreenPolicy.blockNormalLedsWhileScreenOff(context, "preview-closed")) {
-                    val fan = savedFanLedStateStorage(context)
-                    if (fan.color != FanLedCycle.CYCLE_COLOR) apply(LiveLedPreview.Zone.FAN, fan)
-                    val logo = savedLogoLedStateStorage(context)
-                    apply(LiveLedPreview.Zone.LOGO, logo)
-                    val shoulder = savedShoulderLedStateStorage(context)
-                    apply(LiveLedPreview.Zone.SHOULDER, shoulder)
-                    if (fan.enabled || logo.enabled || shoulder.enabled)
-                        HardwareServiceActions.startFanLed(context)
+                    NormalLights.write(context)
+                    if (NormalLights.wanted(context)) HardwareServiceActions.startFanLed(context)
                     else HardwareServiceActions.stopFanLed(context)
                 }
             }
         }
         // A call may have arrived while the picker held the LEDs; the service remembers its state.
         if (CallLightingState.isEnabled(context)) HardwareServiceActions.startCallLighting(context)
-        GameModeActions.startServiceSilentlyIfPermitted(context)
+        GameModeActions.refresh(context)
     }
 }

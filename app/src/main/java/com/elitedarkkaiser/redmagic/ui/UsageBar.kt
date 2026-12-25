@@ -88,7 +88,7 @@ class UsageBar(context: Context, private val accent: (M3) -> Int = { it.primary 
 
     /**
      * M3's determinate linear progress indicator: the active indicator in the accent, then a 4dp
-     * gap, then the track in secondaryContainer, closed off by the stop indicator -- a 4dp dot in
+     * gap, then the track, closed off by the stop indicator -- a 4dp dot in
      * the accent that marks where full is, so the end of the track reads even where its own colour
      * is close to the card's.
      */
@@ -108,7 +108,7 @@ class UsageBar(context: Context, private val accent: (M3) -> Int = { it.primary 
         val trackStart = if (filled > 0f) filled + gap else 0f
 
         if (trackStart < w) {
-            paint.color = m3.secondaryContainer
+            paint.color = m3.meterTrack
             bounds.set(trackStart, 0f, w, h)
             canvas.drawRoundRect(bounds, radius, radius, paint)
 

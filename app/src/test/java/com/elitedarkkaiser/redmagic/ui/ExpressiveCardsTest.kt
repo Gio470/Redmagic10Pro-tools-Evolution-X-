@@ -68,7 +68,7 @@ class ExpressiveCardsTest {
                 SoftwareTabUi.decorate(activity, item)
             } else HardwareCards.decorate(activity, item)
         }
-        val grid = IconifyGrid.build(activity, items, chips = HardwareCards.chips())
+        val grid = IconifyGrid.build(activity, items)
         host.addView(grid, FrameLayout.LayoutParams(1080, ViewGroup.LayoutParams.WRAP_CONTENT))
         draw(grid)
 

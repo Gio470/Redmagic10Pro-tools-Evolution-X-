@@ -43,7 +43,6 @@ import kotlin.math.sqrt
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 internal object ExpressiveShapes {
-    val circle: RoundedPolygon by lazy { MaterialShapes.Circle.normalized() }
     val cookie4: RoundedPolygon by lazy { MaterialShapes.Cookie4Sided.normalized() }
     val cookie6: RoundedPolygon by lazy { MaterialShapes.Cookie6Sided.normalized() }
     val cookie9: RoundedPolygon by lazy { MaterialShapes.Cookie9Sided.normalized() }
@@ -510,7 +509,7 @@ internal class BadgeScene(
     val shape: RoundedPolygon,
     var title: String,
     /** A smaller line under the title, or none. */
-    var subtitle: String?,
+    val subtitle: String?,
     val fill: Int,
     val ink: Int,
     /** How wide it is against how high. */
@@ -601,11 +600,10 @@ internal class TitleBadge(context: Context, private val scenes: List<BadgeScene>
     }
 
     /** Changes what scene [index] says, for a title not known until its page is reached. */
-    fun retitle(index: Int, title: String, subtitle: String?) {
+    fun retitle(index: Int, title: String) {
         val scene = scenes.getOrNull(index) ?: return
-        if (scene.title == title && scene.subtitle == subtitle) return
+        if (scene.title == title) return
         scene.title = title
-        scene.subtitle = subtitle
         words[index] = null
         if (scene === to) describe(scene)
         invalidate()

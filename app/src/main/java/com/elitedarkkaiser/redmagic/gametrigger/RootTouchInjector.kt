@@ -21,9 +21,8 @@ data class TriggerApplyResult(val success: Boolean, val message: String)
 object RootTouchInjector {
     private const val TAG = "RedmagicRootTouch"
 
-    private var process: Process? = null
+    @Volatile private var process: Process? = null
     private var input: OutputStreamWriter? = null
-    @Volatile private var ready: CountDownLatch? = null
     @Volatile private var readyLine: String? = null
     @Volatile private var hapticsEnabled = false
     @Volatile var active = false
@@ -42,6 +41,15 @@ object RootTouchInjector {
 
     /** Set by [GameTrigger] so a press can vibrate at the user's strength. */
     @Volatile var onPress: (() -> Unit)? = null
+
+    /** Told once when a mapping that was working has stopped by itself. Not on the main thread. */
+    @Volatile var onLost: (() -> Unit)? = null
+
+    private fun lost() {
+        if (!active) return
+        active = false
+        onLost?.invoke()
+    }
 
     @Synchronized
     fun apply(
@@ -68,9 +76,11 @@ object RootTouchInjector {
         hapticsEnabled = haptics
         val (lx, ly) = center(left)
         val (rx, ry) = center(right)
+        // Before it is sent: it may fail, and be reported as lost, straight away.
+        active = true
         send("MAP $lx $ly ${leftBehavior.name} $leftCount $rx $ry ${rightBehavior.name} $rightCount " +
             "$rotation $displayWidth $displayHeight")
-        active = true
+        if (process == null) return TriggerApplyResult(false, "The root touch helper stopped")
         lastStatus = "Root touch mode active · ${started.second}"
         return TriggerApplyResult(true, "Root touch mapping enabled")
     }
@@ -117,7 +127,6 @@ object RootTouchInjector {
         }
         val apk = context.applicationInfo.sourceDir.replace("'", "'\\''")
         val latch = CountDownLatch(1)
-        ready = latch
         readyLine = null
         val started = runCatching { Runtime.getRuntime().exec(arrayOf("su")) }.getOrElse {
             return false to "Root access is needed for root touch mode"
@@ -139,8 +148,8 @@ object RootTouchInjector {
                         line.startsWith("STATUS ") -> {
                             readyLine = "READY " + line.removePrefix("STATUS ")
                             if (line.contains(" · failed:")) {
-                                active = false
                                 lastStatus = "Root touch relay failed · " + line.substringAfter(" · failed:")
+                                lost()
                             }
                         }
                         line.startsWith("PRESS") -> if (hapticsEnabled) onPress?.invoke()
@@ -149,12 +158,15 @@ object RootTouchInjector {
                 }
             }
             latch.countDown()
+            if (process === started) lost()
         }, "root-touch-reader").apply { isDaemon = true }.start()
         Thread({
             runCatching { started.errorStream.bufferedReader().forEachLine { Log.w(TAG, it) } }
         }, "root-touch-errors").apply { isDaemon = true }.start()
 
-        latch.await(5, TimeUnit.SECONDS)
+        // It may take the helper six seconds to find that Android won't have the merged screen, and
+        // to go without. One that has ended stops this wait at once.
+        latch.await(12, TimeUnit.SECONDS)
         val line = readyLine
         return when {
             line == null -> {
@@ -234,8 +246,7 @@ object TouchInjectorMath {
      * with [EXTRA_SLOTS] more slots for the triggers, BTN_TOUCH and BTN_TOOL_FINGER, and
      * INPUT_PROP_DIRECT so Android takes it for a touchscreen.
      */
-    fun registerJson(abs: Map<Int, Axis>,
-        slots: Int = (abs[ABS_MT_SLOT]?.max ?: 9) + 1 + EXTRA_SLOTS): String {
+    fun registerJson(abs: Map<Int, Axis>, slots: Int): String {
         val axes = abs.filterKeys { it in MT_FIRST..MT_LAST }.toSortedMap()
         val info = axes.entries.joinToString(",") { (code, axis) ->
             val max = if (code == ABS_MT_SLOT) slots - 1 else axis.max
@@ -418,6 +429,9 @@ internal class MergedTouch private constructor(
                     android.system.OsConstants.O_NONBLOCK, 0)
                 open += Source(device, fd, offsets[i])
             }
+            // Fingers that are down already send nothing while they rest. Asked after opening, so
+            // that one lifted in between is still seen to lift.
+            open.forEach { if (touched(it.device.path)) it.seen[RESTING] = true }
             val polls = open.map { source ->
                 android.system.StructPollfd().apply {
                     fd = source.fd
@@ -489,6 +503,7 @@ internal class MergedTouch private constructor(
             if (!grabbed) {
                 if (type == EV_ABS && code == TouchInjectorMath.ABS_MT_SLOT) source.slot = value
                 if (type == EV_ABS && code == TouchInjectorMath.ABS_MT_TRACKING_ID) source.seen[source.slot] = value >= 0
+                if (type == EV_KEY && code == BTN_TOUCH && value == 0) source.seen.clear()
                 continue
             }
             when {
@@ -512,8 +527,18 @@ internal class MergedTouch private constructor(
         }
     }
 
+    /** getevent marks a key that is held with a star. */
+    private fun touched(path: String): Boolean = runCatching {
+        val state = ProcessBuilder("getevent", "-p", path).redirectErrorStream(true).start()
+        state.inputStream.bufferedReader().use { it.readText() }.contains(Regex("""\b014a\*"""))
+    }.getOrDefault(false)
+
     companion object {
+        /** In place of a slot, for a finger that was there before anyone was looking. */
+        private const val RESTING = -1
         private const val EV_SYN = 0
+        private const val EV_KEY = 1
+        private const val BTN_TOUCH = 0x14a
         private const val EV_ABS = 3
         private const val SYN_REPORT = 0
         private const val SYN_DROPPED = 3
@@ -592,7 +617,7 @@ internal class MergedTouch private constructor(
 /**
  * The root helper. Runs as root through app_process, reads the trigger sensors and writes touch
  * frames: through [MergedTouch] where it can be built, otherwise straight into the touchscreen.
- * Commands arrive one per line on stdin:
+ * Commands arrive one per line on stdin: MAP, OFF and QUIT.
  */
 object TouchInjectorCli {
     private const val EV_SYN = 0
@@ -833,7 +858,7 @@ object TouchInjectorCli {
     }
 
     private fun releaseAll() {
-        val map = mapping ?: Mapping(Target(0, 0, NativeTgkTriggerBehavior.LONG_PRESS, 0),
+        val map = Mapping(Target(0, 0, NativeTgkTriggerBehavior.LONG_PRESS, 0),
             Target(0, 0, NativeTgkTriggerBehavior.LONG_PRESS, 0), 0, 2, 2)
         runCatching { contact(0, map, map.left, false, force = true) }
         runCatching { contact(1, map, map.right, false, force = true) }

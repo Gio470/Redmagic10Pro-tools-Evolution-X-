@@ -7,27 +7,31 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.elitedarkkaiser.redmagic.SystemStats
+import com.elitedarkkaiser.redmagic.ui.glassbar.activity
 
 /**
- * The phone itself over its live readings, in the same grouped, expressive cards as Hardware and
- * Software.
+ * The phone itself, with a label to each part that can be read or set, over its processor and
+ * memory. Above them, only while there is something wrong, what that is and what to do about it.
  */
-object HomeTabUi {
+internal object HomeTabUi {
     data class Refs(
         val compat: CompatStrip,
-        /** Rebuilds only when access changes, retaining all live readings and expanded details. */
+        /** Lays the cards out again only when access changes. The readings keep what they show. */
         val setAvailability: (rooted: Boolean, isPro: Boolean) -> Unit,
-        val tempGauge: ArcGauge,
-        val fanGauge: ArcGauge,
+        val phone: HomeHero,
         val cpuUsageValue: TextView,
         val cpuSparkline: Sparkline,
         val cpuDetail: TextView,
         val cpuClusters: LinearLayout,
         val ramValue: TextView,
-        val ramBar: UsageBar,
         val ramDetail: TextView,
+        /** Memory in use again, for the drawer. */
+        val ramRowValue: TextView,
+        val ramRowBar: UsageBar,
         val swapValue: TextView,
-        val swapBar: UsageBar
+        val swapBar: UsageBar,
+        /** For when the tab is built again: a drawer would be left with views nothing writes to. */
+        val closeDrawer: () -> Unit
     )
 
     data class Result(val view: LinearLayout, val refs: Refs)
@@ -36,153 +40,124 @@ object HomeTabUi {
         val container = deps.scrollTabContainer()
         val context = container.context
         val m3 = M3(context)
+        val small = snug(context)
+        val m3s = M3(small)
         val compat = CompatStrip(context, m3).apply {
             onRecheck = { deps.recheckDeviceCompatibility() }
         }
         val isPro = deps.isRedMagic10Pro()
-        val rooted = deps.hasRootAccess()
+        val knownRoot = deps.hasRootAccess()
+        val rooted = knownRoot == true
         compat.setDevice(isPro, if (isPro) "RedMagic 10 Pro" else deps.deviceCompatModelSummary())
-        if (rooted) compat.setRoot(true, "Superuser permission granted")
+        // Known from the start, the status card is there from the start, and nothing jumps.
+        knownRoot?.let { compat.setRoot(it, if (it) "Superuser permission granted" else "Superuser permission is needed") }
 
-        val tempGauge = ArcGauge(context).apply { set(0f, "--", "Temperature") { it.onSurfaceVariant } }
-        val fanGauge = ArcGauge(context).apply { set(0f, "--", "RPM") { it.onSurfaceVariant } }
-        // The phone, with those two dials and its lights beside it. All of it is set on Hardware.
-        val hero = HomeHero(context, tempGauge, fanGauge) { deps.openTab("hardware") }
+        val hero = HomeHero(small, onRecheck = {
+            compat.beginCheck()
+            deps.recheckDeviceCompatibility()
+        }, onOpen = deps.openFeature, onLight = deps.setLight, onFan = deps.setFan, lastFanLevel = deps.lastFanLevel)
+        fun showStatus() = hero.show(compat.model, if (compat.isReady) "Ready" else if (compat.checking) "Checking" else compat.summary,
+            if (compat.isReady) true else if (compat.checking) null else false)
+        showStatus()
 
-        val cpuUsageValue = reading(context, m3)
-        val cpuSparkline = Sparkline(context)
-        val cpuDetail = TextView(context)
-        val cpuClusters = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
+        // What the strip has no room for is in a drawer it opens. The views stay the same ones, so
+        // they go on being written to whether or not it is open.
+        var open: Panel? = null
+        fun drawer(title: String, content: View) {
+            val activity = context.activity() ?: return
+            (content.parent as? ViewGroup)?.removeView(content)
+            open = M3Dialog.drawer(activity, M3Dialog.panel(activity).apply {
+                addView(M3Dialog.header(activity, title))
+                addView(content)
+            })
         }
+
+        val cpuUsageValue = reading(small, m3s)
+        val cpuSparkline = Sparkline(small).apply { contentDescription = "Recent processor load" }
+        val cpuDetail = detail(context, m3)
+        val cpuClusters = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val processor = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(cpuUsageValue)
-            addView(cpuSparkline, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, m3.dp(64))
-                .apply { topMargin = m3.dp(8) })
-            cpuSparkline.contentDescription = "Recent processor load"
-            addView(cpuDetail.apply {
-                text = "--"
-                m3.styleText(this, M3.Type.bodySmall, m3.onSurfaceVariant)
-                setPadding(0, m3.dp(12), 0, 0)
-            })
-            addView(M3Dialog.textButton(context, "Show CPU details") {
-                val show = cpuClusters.visibility != View.VISIBLE
-                cpuClusters.visibility = if (show) View.VISIBLE else View.GONE
-                (cpuClusters.tag as? android.widget.Button)?.text =
-                    if (show) "Hide CPU details" else "Show CPU details"
-            }.also { cpuClusters.tag = it })
+            addView(cpuDetail)
             addView(cpuClusters)
         }
 
-        val ramValue = reading(context, m3)
-        val ramBar = UsageBar(context)
-        val ramDetail = TextView(context)
+        val ramValue = reading(small, m3s)
+        val ramDetail = TextView(small).apply {
+            m3s.styleText(this, M3.Type.bodySmall, m3.onSurfaceVariant)
+            letterSpacing = 0f
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            maxLines = 2
+            setAutoSizeTextTypeUniformWithConfiguration(8, 12, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+        }
         val swapValue = TextView(context)
         val swapBar = UsageBar(context) { it.tertiary }
+        val ramRowValue = TextView(context)
+        val ramRowBar = UsageBar(context)
         val memory = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(ramValue)
-            addView(ramBar)
-            addView(ramDetail.apply {
-                text = "--"
-                m3.styleText(this, M3.Type.bodySmall, m3.onSurfaceVariant)
-                setPadding(0, m3.dp(M3.Space.xs), 0, 0)
-            })
+            addView(meterRow(context, m3, "RAM", ramRowValue, ramRowBar))
             addView(meterRow(context, m3, "Swap", swapValue, swapBar))
         }
 
-        // Grid rebuilds replace card shells, while the live views keep their values and state.
-        fun reuse(view: View): (Context) -> View = {
-            (view.parent as? ViewGroup)?.removeView(view)
-            view
+        val strip = ReadingStrip(small).apply {
+            add("Processor", cpuUsageValue, cpuSparkline) { drawer("Processor", processor) }
+            add("Memory", ramValue, ramDetail) { drawer("Memory", memory) }
         }
-        fun items(hasRoot: Boolean, supported: Boolean): List<IconifyGrid.Item> = buildList {
-            // The temperature and the fan can only be read with root, on a phone that has them.
-            val cooling = hasRoot && supported
-            if (hero.shows(cooling)) add(IconifyGrid.Item("Phone", null, Icons.HARDWARE, group = "Device",
-                order = -1, wide = true, card = { _, radii -> hero.place(radii, cooling) }))
-            add(IconifyGrid.Item("System status", null, Icons.SHIELD, group = "Device", hero = true,
-                shape = CardShape.COOKIE_9, status = { compat.summary }, extra = reuse(compat)))
-            if (hasRoot) {
-                add(IconifyGrid.Item("Processor", "Load and CPU clocks", Icons.HARDWARE,
-                    group = "Live readings", order = 11, wide = true, shape = CardShape.SOFT_BURST,
-                    tertiary = true, extra = reuse(processor)))
-                add(IconifyGrid.Item("Memory", "RAM and swap", Icons.MEMORY,
-                    group = "Live readings", order = 12, wide = true, shape = CardShape.CLOVER,
-                    extra = reuse(memory)))
-            }
-        }
-        val grid = IconifyGrid.build(context, items(rooted, isPro), chips = listOf(
-            IconifyGrid.Chip(Icons.SHIELD) { compat.verificationCount }
-        ))
-        container.addView(grid)
+        val trouble = IconifyGrid.build(context, emptyList())
+        container.addView(trouble)
+        container.addView(hero)
+        container.addView(strip, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = m3.dp(8) })
+
         var availability = rooted to isPro
-        val setAvailability: (Boolean, Boolean) -> Unit = { hasRoot, supported ->
-            if (availability != (hasRoot to supported)) {
-                availability = hasRoot to supported
-                IconifyGrid.fill(grid, items(hasRoot, supported))
+        var laidOut: Triple<Boolean, Boolean, Boolean>? = null
+        fun layOut() {
+            val now = Triple(availability.first, availability.second, compat.needsAttention)
+            val before = laidOut
+            if (now == before) return
+            laidOut = now
+            val (hasRoot, supported, attention) = now
+            if (attention != before?.third) {
+                trouble.visibility = if (attention) View.VISIBLE else View.GONE
+                IconifyGrid.fill(trouble, if (!attention) emptyList() else listOf(
+                    IconifyGrid.Item("System status", null, Icons.SHIELD, hero = true,
+                        shape = CardShape.COOKIE_9, status = { compat.summary }, extra = {
+                            (compat.parent as? ViewGroup)?.removeView(compat)
+                            compat
+                        })))
             }
+            // The fan, the lights and the key are there only on the phone that has them, for root.
+            hero.arrange(controls = hasRoot && supported, canRecheck = !attention)
+            strip.visibility = if (hasRoot) View.VISIBLE else View.GONE
         }
-        return Result(container, Refs(compat, setAvailability, tempGauge, fanGauge, cpuUsageValue,
-            cpuSparkline, cpuDetail, cpuClusters, ramValue, ramBar, ramDetail, swapValue, swapBar))
+        layOut()
+        compat.onChange = {
+            showStatus()
+            layOut()
+        }
+        val setAvailability: (Boolean, Boolean) -> Unit = { hasRoot, supported ->
+            availability = hasRoot to supported
+            layOut()
+        }
+        return Result(container, Refs(compat, setAvailability, hero, cpuUsageValue,
+            cpuSparkline, cpuDetail, cpuClusters, ramValue, ramDetail, ramRowValue,
+            ramRowBar, swapValue, swapBar, closeDrawer = { open?.dismiss() }))
+    }
+
+    private fun detail(context: Context, m3: M3) = TextView(context).apply {
+        text = "--"
+        m3.styleText(this, M3.Type.bodySmall, m3.onSurfaceVariant)
+        setPadding(0, m3.dp(M3.Space.xs), 0, 0)
     }
 
     private fun reading(context: Context, m3: M3) = TextView(context).apply {
         text = "--"
-        m3.styleText(this, M3.Type.headlineLarge, m3.onSurface)
+        m3.styleText(this, M3.Type.titleLarge, m3.onSurface)
     }
 
     // ---- Live updates, kept here so the views and what writes to them stay in one file ---------
-
-    /**
-     * How hot, as a position between comfortable and worth worrying about.
-     *
-     * The range is Fahrenheit because that is what the hardware read returns; what the gauge prints
-     * is whatever the user's unit setting formatted. 86F is a phone doing nothing and 122F is one
-     * throttling, which puts the interesting part of the range across the middle of the dial rather
-     * than bunched at one end.
-     */
-    fun applyTemperature(gauge: ArcGauge, tempF: Float?, display: String) {
-        if (tempF == null) {
-            gauge.set(0f, "--", "Temperature") { it.onSurfaceVariant }
-            return
-        }
-        val fraction = ((tempF - TEMP_MIN_F) / (TEMP_MAX_F - TEMP_MIN_F)).coerceIn(0f, 1f)
-        val caption = when {
-            tempF >= TEMP_HOT_F -> "Hot"
-            tempF >= TEMP_WARM_F -> "Warm"
-            else -> "Cool"
-        }
-        gauge.set(fraction, display, caption) { m3 ->
-            when {
-                tempF >= TEMP_HOT_F -> m3.error
-                tempF >= TEMP_WARM_F -> m3.tertiary
-                else -> m3.primary
-            }
-        }
-    }
-
-    /**
-     * The fan, as its level rather than its RPM.
-     *
-     * RPM is the number worth printing and the wrong one to draw an arc from: nothing on the phone
-     * says what the maximum is, so a dial scaled to a guess would be a dial that lies. The level is
-     * bounded by the node that sets it, so the arc is honest and the RPM sits in the middle of it.
-     */
-    fun applyFan(gauge: ArcGauge, level: Int?, rpm: Int?, enabled: Boolean) {
-        if (!enabled || level == null) {
-            // Named, as the dial no longer has "Fan" written over it.
-            gauge.set(0f, "--", "Fan off") { it.onSurfaceVariant }
-            return
-        }
-        gauge.set(
-            level.coerceIn(0, FAN_MAX_LEVEL) / FAN_MAX_LEVEL.toFloat(),
-            rpm?.toString() ?: "--",
-            "RPM"
-        ) { it.primary }
-    }
 
     /**
      * One cluster: how many cores, what they are clocked at, and how close that is to their
@@ -257,13 +232,4 @@ object HomeTabUi {
             addView(bar)
         }
     }
-
-    private const val TEMP_MIN_F = 86f
-    private const val TEMP_MAX_F = 131f
-    private const val TEMP_WARM_F = 104f
-    private const val TEMP_HOT_F = 118f
-
-    /** What the fan's level node accepts, which is what the Cooling slider spans. */
-    private const val FAN_MAX_LEVEL = 5
 }
-

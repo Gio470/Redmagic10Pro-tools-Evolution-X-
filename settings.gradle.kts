@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "RedmagicTools"
 include(":app")
+include(":xposed-api")

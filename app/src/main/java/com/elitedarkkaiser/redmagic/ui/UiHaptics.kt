@@ -1,12 +1,11 @@
 package com.elitedarkkaiser.redmagic.ui
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.os.Build
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.View
+import com.elitedarkkaiser.redmagic.ui.glassbar.activity
 
 /**
  * Light touch vibration for the interface, with one switch in Settings to turn it off.
@@ -44,6 +43,9 @@ object UiHaptics {
     @Volatile private var enabledCache: Boolean? = null
     @Volatile private var lastTickAt = 0L
 
+    /** Goes by what is saved again, after it has been changed from outside. */
+    fun reload() { enabledCache = null }
+
     fun enabled(context: Context): Boolean =
         enabledCache ?: context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_ENABLED, DEFAULT_ENABLED)
@@ -70,16 +72,7 @@ object UiHaptics {
      * For callers holding only a context: goes through its Activity's window. From a service or
      * the application context there is no window, and nothing happens.
      */
-    fun perform(context: Context, kind: Kind) = perform(windowView(context), kind)
-
-    internal fun windowView(context: Context): View? {
-        var c: Context? = context
-        while (c is ContextWrapper) {
-            if (c is Activity) return c.window?.decorView
-            c = c.baseContext
-        }
-        return null
-    }
+    fun perform(context: Context, kind: Kind) = perform(context.activity()?.window?.decorView, kind)
 
     private fun constantFor(kind: Kind): Int {
         val sdk = Build.VERSION.SDK_INT

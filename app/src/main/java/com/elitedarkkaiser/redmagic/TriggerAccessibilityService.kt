@@ -1,12 +1,10 @@
 package com.elitedarkkaiser.redmagic
 
 import android.accessibilityservice.AccessibilityService
-import android.content.Context
 import android.content.Intent
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
-import com.elitedarkkaiser.redmagic.gametrigger.GameTrigger
 import com.elitedarkkaiser.redmagic.gametrigger.TriggerForeground
 import com.elitedarkkaiser.redmagic.gametrigger.TriggerRuntimeService
 
@@ -28,10 +26,18 @@ class TriggerAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val pkg = windowPackage(event) ?: return
-        if (getSavedGamePackagesStorage(this).contains(pkg)) {
-            startService(Intent(this, GameModeService::class.java).putExtra("foreground_pkg", pkg))
+        if (MasterSwitches.gameModeEnabled(this) && getSavedGamePackagesStorage(this).contains(pkg)) {
+            // Without usage access nothing would tell when the game is left again.
+            if (PermissionActions.hasUsageStatsPermission(this)) gameMode { putExtra("foreground_pkg", pkg) }
+        } else if (LedOwnership.gameModeHasLights && pkg != packageName && pkg != "com.android.systemui") {
+            gameMode { putExtra(GameModeService.LOOK_SOON, true) }
         }
         TriggerRuntimeService.accessibilityHint(this, pkg)
+    }
+
+    private fun gameMode(extras: Intent.() -> Unit) {
+        runCatching { startService(Intent(this, GameModeService::class.java).apply(extras)) }
+            .onFailure { android.util.Log.w("RedmagicGameMode", "Game Mode could not be started", it) }
     }
 
     // Accessibility can be rebound independently; root owns the native mapping lifecycle.
@@ -41,50 +47,10 @@ class TriggerAccessibilityService : AccessibilityService() {
         TriggerRuntimeService.sync(this)
     }
 
-    private fun prefs() = getSharedPreferences("triggers", Context.MODE_PRIVATE)
-
-    private fun getAction(key: String): String {
-        return prefs().getString(key, "NONE") ?: "NONE"
-    }
-
-    private fun runRoot(cmd: String) {
-        try {
-            Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun performAction(action: String) {
-        when (action) {
-            "VOL_UP" -> runRoot("input keyevent 24")
-            "VOL_DOWN" -> runRoot("input keyevent 25")
-            "MEDIA_PLAY_PAUSE" -> runRoot("input keyevent 85")
-            "MEDIA_NEXT" -> runRoot("input keyevent 87")
-            "MEDIA_PREVIOUS" -> runRoot("input keyevent 88")
-            "NONE" -> Unit
-            else -> Unit
-        }
-    }
-
+    /** Quick actions are not run from here: [TriggerRootService] reads the sensors itself. */
     override fun onKeyEvent(event: KeyEvent): Boolean {
         // While root touch mode maps the triggers, the game should only see the touch, not F7/F8.
-        if (com.elitedarkkaiser.redmagic.gametrigger.RootTouchInjector.active &&
-            (event.keyCode == KeyEvent.KEYCODE_F7 || event.keyCode == KeyEvent.KEYCODE_F8)) return true
-        if (GameTrigger.ownsTriggers() || !readTriggerPrefsSnapshot(this).triggerEnabled) return false
-        if (event.action != KeyEvent.ACTION_DOWN) return false
-
-        return when (event.keyCode) {
-            KeyEvent.KEYCODE_F7 -> {
-                performAction(getAction("left_trigger"))
-                true
-            }
-
-            KeyEvent.KEYCODE_F8 -> {
-                performAction(getAction("right_trigger"))
-                true
-            }
-
-            else -> false
-        }
+        return com.elitedarkkaiser.redmagic.gametrigger.RootTouchInjector.active &&
+            (event.keyCode == KeyEvent.KEYCODE_F7 || event.keyCode == KeyEvent.KEYCODE_F8)
     }
 }

@@ -1,10 +1,14 @@
-"""Builds the 3D model of the phone that the app draws: a RedMagic 10 Pro in the Lightspeed finish.
+"""Builds the 3D model of the phone that the app draws: a RedMagic 10 Pro, in every finish it came in.
 
 Usage: python make_phone_model.py <output.glb>
 
 Every part is geometry made by the code below, from measurements of the phone. Nothing is scanned,
 traced or imported, and there are no textures: detail is polygons, and what lights up, spins or
 slides is a material or node the app's renderer drives. The same code always gives the same file.
+
+One file holds all the finishes. What every phone shares is drawn for each of them; a material with
+`only` belongs to some, and FINISHES says which those are and what else is painted differently. An
+ordinary glTF viewer knows none of this and shows the lot at once.
 
 The app finds parts by name (ui/phone3d), so a node or material renamed here needs renaming there.
 Units are millimetres, which the root node scales to metres. The screen faces +Z and the top is +Y.
@@ -48,26 +52,38 @@ CAM_R, FAN_R, FLASH_R, CAM3_R = 6.15, 6.4, 2.2, 2.1
 # The Magic Key's slot on the right side, and how far the key slides in it. It rests at the end
 # nearer the bottom of the phone; pushed towards the cameras it is on.
 KEY_SLOT = by(101.0)
-KEY_TRAVEL = 3.5
+KEY_TRAVEL = 1.35
+
+# The air duct runs across the phone from the vent on one side to the vent on the other, with the
+# fan standing in it: where its middle is down the phone, half its size that way, and half its depth.
+DUCT_Y, DUCT_HALF, DUCT_DEEP = by(42.5), 7.8, 2.1
+WALL = 1.4                             # how thick the frame is where the vents go through it
 
 # The back glass is cut into a grid so that each opening has a cell to itself.
 X_CUTS = [-(HW - R), 4.0, 12.7, 16.5, 32.3, HW - R]
 Y_CUTS = [-(HH - R), 31.0, 46.9, 62.9, HH - R]
 
 # ---- Materials ---------------------------------------------------------------------------------
-# base colour is linear RGB + alpha. `kind` tells the app's shader what the material does.
+# base colour is linear RGB + alpha. `kind` tells the app's shader what the material does. `only`
+# names the group a part is in, for one that not every finish has: "solid" for what is on an opaque
+# back, "sunk" for what any see-through one needs, "clear" and "saga" for what is behind each kind.
 
 MATERIALS = {}
 
 
-def material(name, base, metal=0.0, rough=0.5, kind="plain", blend=False):
-    MATERIALS[name] = {"base": base, "metal": metal, "rough": rough, "kind": kind, "blend": blend}
+def material(name, base, metal=0.0, rough=0.5, kind="plain", blend=False, only=None):
+    MATERIALS[name] = {"base": base, "metal": metal, "rough": rough, "kind": kind, "blend": blend, "only": only}
 
 
-material("back", (0.93, 0.93, 0.94, 1), 0.0, 0.5)
+material("back", (0.93, 0.93, 0.94, 1), 0.0, 0.5, only="solid")
 material("frame", (0.80, 0.81, 0.83, 1), 1.0, 0.34)
 material("frame_polish", (0.86, 0.87, 0.89, 1), 1.0, 0.10)
 material("antenna", (0.50, 0.50, 0.52, 1), 0.0, 0.6)
+material("cam_rim", (0.86, 0.87, 0.89, 1), 1.0, 0.10)
+material("fan_rim", (0.86, 0.87, 0.89, 1), 1.0, 0.10)
+material("power", (0.80, 0.81, 0.83, 1), 1.0, 0.34)
+material("power_polish", (0.86, 0.87, 0.89, 1), 1.0, 0.10)
+material("power_turned", (0.80, 0.81, 0.83, 1), 1.0, 0.24, kind="turned")
 material("cam_ring", (0.045, 0.045, 0.05, 1), 1.0, 0.42)
 material("cam_dark", (0.008, 0.008, 0.01, 1), 0.0, 0.75)
 material("cam_barrel", (0.10, 0.10, 0.11, 1), 1.0, 0.28)
@@ -78,22 +94,145 @@ material("fan_bezel", (0.035, 0.035, 0.04, 1), 1.0, 0.36)
 material("fan_well", (0.012, 0.012, 0.016, 1), 0.0, 0.8, kind="fan_cavity")
 material("fan_blade", (0.20, 0.20, 0.22, 1), 1.0, 0.36, kind="fan_cavity")
 material("fan_hub", (0.70, 0.015, 0.02, 1), 0.1, 0.28, kind="fan_cavity")
+material("duct", (0.09, 0.09, 0.095, 1), 0.0, 0.55, kind="duct")
+material("fan_side", (0.30, 0.30, 0.32, 1), 0.6, 0.36, kind="duct")
+material("fan_core", (0.70, 0.015, 0.02, 1), 0.1, 0.30, kind="duct")
 material("led_fan", (0.62, 0.62, 0.64, 1), 0.0, 0.45, kind="led_fan")
-material("led_logo", (0.70, 0.71, 0.73, 1), 1.0, 0.30, kind="led_logo")
-material("print", (0.56, 0.56, 0.58, 1), 0.0, 0.6)
+material("led_logo", (0.70, 0.71, 0.73, 1), 1.0, 0.30, kind="led_logo", only="solid")
+material("led_badge", (0.70, 0.71, 0.73, 1), 1.0, 0.30, kind="led_logo", only="solid")
+material("print", (0.56, 0.56, 0.58, 1), 0.0, 0.6, only="solid")
 material("screen", (0.004, 0.004, 0.005, 1), 0.0, 0.05)
 material("display", (0.0, 0.0, 0.0, 1), 0.0, 0.05, kind="display")
-material("trigger", (0.93, 0.94, 0.96, 1), 1.0, 0.2, kind="led_trigger")
+material("trigger_pad", (0.66, 0.665, 0.685, 1), 0.75, 0.30)
+material("trigger_edge", (0.20, 0.20, 0.21, 1), 0.0, 0.5)
+material("trigger", (0.36, 0.36, 0.37, 1), 0.0, 0.42, kind="led_trigger")
 material("vent", (0.008, 0.008, 0.008, 1), 0.0, 0.9)
 material("slider", (0.78, 0.02, 0.025, 1), 0.2, 0.35)
+material("slider_low", (0.30, 0.006, 0.009, 1), 0.2, 0.45)
 material("port", (0.02, 0.02, 0.02, 1), 0.0, 0.6)
 material("window", (0.02, 0.004, 0.006, 1), 0.0, 0.07)
+# Behind the glass of a see-through back. The colours are Moonlight's, and FINISHES has the others.
+material("mask", (0.66, 0.665, 0.68, 1), 0.0, 0.35, only="sunk")
+material("cloth", (0.63, 0.645, 0.69, 1), 0.0, 0.5, kind="cloth", only="clear")
+material("plate", (0.76, 0.765, 0.78, 1), 0.35, 0.45, kind="under", only="clear")
+material("shroud", (0.80, 0.805, 0.82, 1), 0.6, 0.42, kind="brushed", only="clear")
+material("coil", (0.80, 0.81, 0.84, 1), 0.35, 0.40, kind="coil", only="clear")
+material("board", (0.64, 0.645, 0.67, 1), 0.2, 0.50, kind="under", only="clear")
+material("trace", (0.38, 0.385, 0.41, 1), 0.2, 0.45, kind="under", only="clear")
+material("chip", (0.55, 0.56, 0.60, 1), 0.6, 0.36, only="clear")
+material("component", (0.01, 0.01, 0.012, 1), 0.0, 0.5, kind="under", only="clear")
+material("contact", (0.80, 0.80, 0.82, 1), 0.3, 0.40, kind="under", only="clear")
+material("dots", (0.20, 0.205, 0.22, 1), 0.0, 0.5, kind="under", only="clear")
+material("brand", (0.33, 0.335, 0.36, 1), 0.1, 0.5, kind="under", only="clear")
+material("small_ring", (0.62, 0.625, 0.64, 1), 0.35, 0.45, kind="under", only="clear")
+material("cam_collar", (0.17, 0.17, 0.18, 1), 1.0, 0.26, kind="spun", only="clear")
+material("badge", (0.82, 0.82, 0.84, 1), 0.2, 0.45, kind="under", only="clear")
+material("etch", (0.30, 0.305, 0.33, 1), 0.1, 0.5, kind="under", only="clear")
+material("seam", (0.03, 0.03, 0.035, 1), 0.0, 0.7, kind="under", only="clear")
+material("fan_wall", (0.02, 0.02, 0.023, 1), 0.6, 0.40, only="sunk")
+material("cam_wall", (0.02, 0.02, 0.023, 1), 0.6, 0.40, only="sunk")
+material("socket", (0.02, 0.02, 0.022, 1), 0.0, 0.6, only="clear")
+material("screw", (0.72, 0.72, 0.74, 1), 1.0, 0.26, kind="spun", only="clear")
+material("fan_tab", (0.02, 0.02, 0.023, 1), 0.6, 0.40, kind="under", only="sunk")
+material("led_logo_clear", (0.97, 0.975, 0.99, 1), 0.0, 0.30, kind="led_logo", only="clear")
+material("panel", (0.004, 0.004, 0.005, 1), 0.0, 0.20, kind="under", only="saga")
+material("carbon", (0.013, 0.013, 0.015, 1), 0.0, 0.34, kind="carbon", only="saga")
+material("shroud_saga", (0.58, 0.585, 0.60, 1), 1.0, 0.30, kind="brushed", only="saga")
+material("seam_saga", (0.02, 0.02, 0.022, 1), 0.0, 0.7, kind="under", only="saga")
+material("screw_saga", (0.32, 0.32, 0.33, 1), 1.0, 0.28, kind="spun", only="saga")
+material("socket_saga", (0.02, 0.02, 0.022, 1), 0.0, 0.6, only="saga")
+material("gilt", (0.60, 0.34, 0.09, 1), 0.8, 0.30, only="saga")
+material("led_logo_saga", (0.83, 0.55, 0.22, 1), 1.0, 0.22, kind="led_logo", only="saga")
 # Drawn blended, after everything solid. Invisible in an ordinary viewer except the glass.
 material("fan_blur", (0.2, 0.2, 0.22, 0), 0.0, 0.4, kind="fan_blur", blend=True)
+material("glass_back", (1, 1, 1, 0.05), 0.0, 0.03, kind="cover", blend=True, only="sunk")
 material("glow_fan", (1, 1, 1, 0), 0.0, 1.0, kind="glow_fan", blend=True)
-material("glow_logo", (1, 1, 1, 0), 0.0, 1.0, kind="glow_logo", blend=True)
+material("glow_logo", (1, 1, 1, 0), 0.0, 1.0, kind="glow_logo", blend=True, only="solid")
+material("glow_logo_clear", (1, 1, 1, 0), 0.0, 1.0, kind="glow_logo", blend=True, only="clear")
+material("glow_logo_saga", (1, 1, 1, 0), 0.0, 1.0, kind="glow_logo", blend=True, only="saga")
 material("glow_trigger", (1, 1, 1, 0), 0.0, 1.0, kind="glow_trigger", blend=True)
 material("glass", (1, 1, 1, 0.06), 0.0, 0.03, kind="glass", blend=True)
+
+
+# ---- Finishes ----------------------------------------------------------------------------------
+# In the order the app offers them. `show` is the groups of parts a finish has, and `paint` what it
+# colours otherwise: base, metal, rough and, where the material does something else, its kind.
+# `focus` is where the app looks for what it lights, where that is not where an opaque back has it;
+# None is for a phone without it. Colours are by eye from REDMAGIC's own pictures of each.
+
+def _frame(base, polish, rough=0.36, antenna=None):
+    """The metal all round, and everything let into it that is made of the same."""
+    return {
+        "frame": (base, 1.0, rough), "power": (base, 1.0, rough), "power_turned": (base, 1.0, 0.26),
+        "frame_polish": (polish, 1.0, 0.14), "power_polish": (polish, 1.0, 0.14),
+        "antenna": (antenna or tuple(c * 0.55 for c in base), 0.0, 0.6),
+    }
+
+
+FINISHES = [
+    {"id": "lightspeed", "show": ["solid"], "paint": {}},
+    {"id": "shadow", "show": ["solid"], "paint": dict(
+        _frame((0.105, 0.107, 0.115), (0.20, 0.205, 0.22), 0.42),
+        back=((0.020, 0.020, 0.022), 0.0, 0.24, "facets"),
+        cam_rim=((0.13, 0.132, 0.14), 1.0, 0.24),
+        fan_rim=((0.13, 0.132, 0.14), 1.0, 0.24),
+        trigger=((0.058, 0.059, 0.063), 0.0, 0.42), trigger_pad=((0.070, 0.072, 0.078), 0.75, 0.32), trigger_edge=((0.012, 0.012, 0.013), 0.0, 0.5),
+        led_fan=((0.05, 0.05, 0.055), 0.0, 0.45),
+        led_logo=((0.74, 0.75, 0.77), 1.0, 0.26),
+        led_badge=((0.11, 0.112, 0.12), 1.0, 0.34),
+        print=((0.003, 0.008, 0.009), 0.0, 0.5),
+    )},
+    {"id": "moonlight", "show": ["sunk", "clear"], "focus": {"logo": (13.7, 152.2), "emblem": (53.7, 19.2)}, "paint": dict(
+        _frame((0.66, 0.67, 0.69), (0.80, 0.81, 0.83), 0.32),
+        cam_rim=((0.035, 0.035, 0.04), 1.0, 0.36),
+        fan_rim=((0.02, 0.02, 0.023), 1.0, 0.40),
+        trigger=((0.30, 0.302, 0.31), 0.0, 0.42), trigger_pad=((0.54, 0.55, 0.57), 0.75, 0.30), trigger_edge=((0.15, 0.15, 0.16), 0.0, 0.5),
+        led_fan=((0.016, 0.016, 0.018), 0.0, 0.45),
+        flash=((0.74, 0.72, 0.68), 0.7, 0.30), flash_led=((0.86, 0.66, 0.34), 0.5, 0.32),
+    )},
+    {"id": "dusk", "show": ["sunk", "clear"], "focus": {"logo": (13.7, 152.2), "emblem": (53.7, 19.2)}, "paint": dict(
+        _frame((0.050, 0.051, 0.056), (0.115, 0.118, 0.13), 0.40),
+        cam_rim=((0.045, 0.045, 0.05), 1.0, 0.34),
+        fan_rim=((0.02, 0.02, 0.023), 1.0, 0.40),
+        trigger=((0.036, 0.0365, 0.039), 0.0, 0.42), trigger_pad=((0.036, 0.037, 0.041), 0.75, 0.32), trigger_edge=((0.006, 0.006, 0.007), 0.0, 0.5),
+        led_fan=((0.014, 0.014, 0.016), 0.0, 0.45),
+        mask=((0.005, 0.005, 0.006), 0.0, 0.30),
+        cloth=((0.0175, 0.018, 0.0195), 0.0, 0.5, "cloth"),
+        plate=((0.022, 0.0225, 0.0245), 0.3, 0.45, "under"),
+        shroud=((0.115, 0.117, 0.122), 1.0, 0.38, "brushed"),
+        coil=((0.055, 0.056, 0.06), 0.7, 0.42, "coil"),
+        board=((0.028, 0.0285, 0.031), 0.2, 0.5, "under"),
+        trace=((0.006, 0.006, 0.007), 0.0, 0.5, "under"),
+        chip=((0.006, 0.006, 0.007), 0.2, 0.26),
+        contact=((0.62, 0.62, 0.62), 0.3, 0.4, "under"),
+        dots=((0.17, 0.172, 0.18), 0.0, 0.5, "under"),
+        brand=((0.0025, 0.0025, 0.003), 0.0, 0.35, "under"),
+        small_ring=((0.075, 0.078, 0.088), 0.4, 0.40, "under"),
+        cam_collar=((0.085, 0.086, 0.092), 1.0, 0.28, "spun"),
+        flash=((0.74, 0.72, 0.68), 0.7, 0.30), flash_led=((0.86, 0.66, 0.34), 0.5, 0.32),
+        badge=((0.075, 0.076, 0.081), 0.3, 0.45, "under"),
+        etch=((0.0035, 0.0035, 0.004), 0.0, 0.45, "under"),
+        screw=((0.12, 0.12, 0.127), 1.0, 0.30, "spun"),
+        led_logo_clear=((0.56, 0.57, 0.59), 0.6, 0.32),
+        seam=((0.003, 0.003, 0.003), 0.0, 0.7, "under"),
+    )},
+    {"id": "golden", "show": ["sunk", "saga"], "focus": {"logo": (38.07, 140.0), "emblem": None}, "paint": dict(
+        _frame((0.60, 0.605, 0.62), (0.82, 0.83, 0.85), 0.20),
+        power=((0.80, 0.50, 0.18), 1.0, 0.28), power_turned=((0.80, 0.50, 0.18), 1.0, 0.24), power_polish=((0.86, 0.58, 0.25), 1.0, 0.16),
+        cam_rim=((0.06, 0.06, 0.065), 1.0, 0.28),
+        fan_rim=((0.80, 0.50, 0.18), 1.0, 0.24),
+        fan_bezel=((0.80, 0.50, 0.18), 1.0, 0.30),
+        fan_tab=((0.80, 0.50, 0.18), 1.0, 0.26, "under"),
+        fan_wall=((0.80, 0.50, 0.18), 1.0, 0.26),
+        fan_hub=((0.72, 0.42, 0.13), 0.9, 0.28, "fan_cavity"),
+        led_fan=((0.03, 0.03, 0.033), 0.0, 0.45),
+        flash=((0.16, 0.16, 0.165), 0.6, 0.35), flash_led=((0.45, 0.42, 0.36), 0.3, 0.35),
+        trigger=((0.28, 0.282, 0.29), 0.0, 0.42), trigger_pad=((0.50, 0.505, 0.525), 0.75, 0.26), trigger_edge=((0.14, 0.14, 0.15), 0.0, 0.5),
+        mask=((0.004, 0.004, 0.005), 0.0, 0.25),
+        slider=((0.10, 0.10, 0.105), 1.0, 0.35), slider_low=((0.02, 0.02, 0.022), 1.0, 0.5),
+        fan_core=((0.72, 0.42, 0.13), 0.9, 0.28, "duct"),
+    )},
+]
 
 
 # ---- Meshes ------------------------------------------------------------------------------------
@@ -367,15 +506,6 @@ def box(length, width):
     return [(length / 2, -width / 2), (length / 2, width / 2), (-length / 2, width / 2), (-length / 2, -width / 2)]
 
 
-def scoop(rim, length, width):
-    """The floor of a scoop, as one point for each point of its rim, which is a pill's outline: a
-    `length` by `width` strip. The pill's rounded ends come down to the strip's ends and its long
-    sides to the strip's, so that the scoop is two slopes with a rounded one closing each end."""
-    reach = max(b for a, b in rim if abs(a) > 1e-9)
-    return [(0.0 if abs(a) < 1e-9 else math.copysign(length / 2, a), width / 2 * max(-1.0, min(1.0, b / reach)))
-            for a, b in rim]
-
-
 def washer(mesh, outline, hole, place, normal):
     """The flat between an outline and a hole in it: lists of (a, b), both counter-clockwise, that
     `place` takes to the model. Every point of the outline has to see the middle of the hole."""
@@ -425,8 +555,9 @@ def placer(side, along, across, node=None):
 def stack(side, along, across, steps, mats, cap, node=None, sharp=False, hole=None):
     """Outlines piled on one of the four sides. `steps` are (outline, height out of the side); each
     is joined to the next by a band of the material `mats` names for it, and a flat `cap` closes the
-    last. A button's steps go up and a pocket's go down. `sharp` keeps an outline's corners. `hole`
-    is an opening to leave in the cap: (along, across, outline), measured from the stack's middle."""
+    last, unless it is None. A button's steps go up and a pocket's go down. `sharp` keeps an
+    outline's corners. `hole` is an opening to leave in the cap: (along, across, outline), measured
+    from the stack's middle."""
     n = SIDES[side][3]
     place = placer(side, along, across, node)
     for j in range(len(steps) - 1):
@@ -466,6 +597,8 @@ def stack(side, along, across, steps, mats, cap, node=None, sharp=False, hole=No
                 (a0, b0), (a1, b1) = ring[k], ring[(k + 1) % count]
                 mesh.quad(a0, a1, b1, b0)
     shape, height = steps[-1]
+    if cap is None:
+        return
     if hole:
         da, db, opening = hole
         washer(part(node or "body", cap), shape, [(da + a, db + b) for a, b in opening],
@@ -480,6 +613,83 @@ def pocket(side, along, across, steps, mats, floor):
     assert steps[0][1] == 0.0
     OPENINGS[side].append((along, across, steps[0][0]))
     stack(side, along, across, steps, mats, floor)
+
+
+def spun(mat, side, along, points):
+    """Turns `points`, a list of (radius, height, how far its normal leans outwards), round an axis
+    out of a side. The surface is smooth. uv is how far a point is from the axis, along and across."""
+    mesh, place = body(mat), placer(side, along, 0.0)
+    _, u, v, n = SIDES[side]
+    rows = []
+    for r, h, lean in points:
+        up = math.sqrt(1 - lean * lean)
+        row = []
+        for k in range(49):
+            c, s = math.cos(2 * math.pi * k / 48), math.sin(2 * math.pi * k / 48)
+            normal = tuple(lean * (u[i] * c + v[i] * s) + up * n[i] for i in range(3))
+            row.append(mesh.v(place(r * c, r * s, h), normal, (r * c, r * s)))
+        rows.append(row)
+    for a, b in zip(rows, rows[1:]):
+        for k in range(48):
+            mesh.quad(a[k], a[k + 1], b[k + 1], b[k])
+
+
+def cushion(mat, side, along, length, width, base, roll, crown, lift=0.0, steps=9):
+    """The rolled-over rim of a pad on one of the four sides, a pill `length` by `width` at its foot.
+    It starts straight up from `base` and has levelled off `crown` higher and `roll` further in: a
+    superellipse, which has no edge to catch the light where one curve would meet another. What is
+    inside it is left open. `lift` holds it that far off, for a skin over a pad. The surface is
+    smooth. uv is how far a point is from the pad's middle, along and across."""
+    mesh, place = body(mat), placer(side, along, 0.0)
+    _, u, v, n = SIDES[side]
+    rows = []
+    for j in range(steps + 1):
+        turn = math.pi / 2 * j / steps
+        x, y = max(math.cos(turn), 0.0) ** (2 / 3), math.sin(turn) ** (2 / 3)
+        lean, up = x * x / roll, y * y / crown
+        size = math.hypot(lean, up)
+        lean, up = lean / size, up / size
+        inset = roll * (1 - x)
+        row = []
+        for k, (a, b) in enumerate(pill(length - 2 * inset, width - 2 * inset, 48)):
+            c, s = math.cos(2 * math.pi * k / 48), math.sin(2 * math.pi * k / 48)
+            a, b = a + lift * lean * c, b + lift * lean * s
+            row.append(mesh.v(place(a, b, base + crown * y + lift * up),
+                              tuple(lean * (u[i] * c + v[i] * s) + up * n[i] for i in range(3)), (a, b)))
+        rows.append(row)
+    for low, high in zip(rows, rows[1:]):
+        for k in range(48):
+            mesh.quad(low[k], low[(k + 1) % 48], high[(k + 1) % 48], high[k])
+
+
+def rib(length, width, middle, half, lean, steps=5):
+    """The outline of a slanting band across a pill `length` by `width`: `middle` is where along the
+    pill it crosses, `half` is half how wide it is, and `lean` its angle to the pill. The same number
+    of points whatever the size, so that a smaller one can be stacked on it."""
+    r, straight = width / 2, (length - width) / 2
+    d, across = (math.cos(lean), -math.sin(lean)), (math.sin(lean), math.cos(lean))
+
+    def inside(a, b):
+        return math.hypot(max(abs(a) - straight, 0.0), b) <= r
+
+    ends = []
+    for k in range(steps + 1):
+        s = middle * across[0] + half * (2 * k / steps - 1)
+        a, b = s * across[0], s * across[1]
+        # The nearest point of this line to the pill's own middle line, and out from it both ways.
+        t = max(-r * 2, min(r * 2, b / -d[1]))
+        t = min((t + 0.02 * j for j in range(-120, 121)),
+                key=lambda t: math.hypot(max(abs(a + d[0] * t) - straight, 0.0), b + d[1] * t))
+        assert inside(a + d[0] * t, b + d[1] * t), "a rib misses the key"
+        pair = []
+        for way in (-1, 1):
+            low, high = 0.0, length + width
+            for _ in range(40):
+                mid = (low + high) / 2
+                low, high = (mid, high) if inside(a + d[0] * (t + way * mid), b + d[1] * (t + way * mid)) else (low, mid)
+            pair.append((a + d[0] * (t + way * low), b + d[1] * (t + way * low)))
+        ends.append(pair)
+    return [near for near, _ in ends] + [far for _, far in reversed(ends)]
 
 
 # ---- The body ----------------------------------------------------------------------------------
@@ -533,7 +743,7 @@ def build_back_glass():
 
 def build_camera(centre):
     """A main camera: a dark ring stepping down into a well, the barrel and its lens, glass over the top."""
-    lathe(body("frame_polish"), centre, [(CAM_R, 0.0), (6.0, 0.0)])
+    lathe(body("cam_rim"), centre, [(CAM_R, 0.0), (6.0, 0.0)])
     lathe(body("cam_ring"), centre, [(6.0, 0.0), (5.55, -0.08), (5.5, -0.17), (5.05, -0.25), (5.0, -0.34), (4.5, -0.42)])
     lathe(body("cam_dark"), centre, [(4.5, -0.42), (4.3, -1.6), (3.3, -1.6)])
     lathe(body("cam_barrel"), centre, [(3.3, -1.6), (3.2, -1.1), (2.3, -1.1), (2.1, -1.5)])
@@ -542,14 +752,14 @@ def build_camera(centre):
 
 
 def build_small_camera(centre):
-    lathe(body("frame_polish"), centre, [(CAM3_R, 0.0), (1.95, 0.0)], seg=40)
+    lathe(body("cam_rim"), centre, [(CAM3_R, 0.0), (1.95, 0.0)], seg=40)
     lathe(body("cam_dark"), centre, [(1.95, 0.0), (1.25, -0.6), (1.0, -0.6)], seg=40)
     dome(body("lens"), centre, 1.0, -0.6, -0.42, rings=4, seg=28)
     lathe(body("glass"), centre, [(1.95, 0.0), (0.0, 0.0)], seg=40)
 
 
 def build_flash(centre):
-    lathe(body("frame_polish"), centre, [(FLASH_R, 0.0), (2.05, 0.0)], seg=40)
+    lathe(body("cam_rim"), centre, [(FLASH_R, 0.0), (2.05, 0.0)], seg=40)
     lathe(body("flash"), centre, [(2.05, 0.0), (1.9, -0.25), (0.0, -0.25)], seg=40)
     lathe(body("flash_led"), centre, [(0.75, -0.22), (0.0, -0.22)], seg=24)
     lathe(body("glass"), centre, [(2.05, 0.0), (0.0, 0.0)], seg=40)
@@ -558,7 +768,7 @@ def build_flash(centre):
 def build_fan():
     """The fan's window: bezel, the light ring with its two struts, the well, and glass over it.
     What turns is the `fan_rotor` node, which sits in the well."""
-    lathe(body("frame_polish"), FAN, [(FAN_R, 0.0), (6.2, 0.0)])
+    lathe(body("fan_rim"), FAN, [(FAN_R, 0.0), (6.2, 0.0)])
     lathe(body("fan_bezel"), FAN, [(6.2, 0.0), (5.42, -0.18)])
     # u runs round the ring and v across it, for the shader to colour by.
     lathe(body("led_fan"), FAN, [(5.42, -0.3), (4.19, -0.3)], uv=True)
@@ -599,9 +809,62 @@ def build_fan():
     lathe(blade, origin, [(4.05, -1.0), (3.85, -1.0)], zs=0.0, seg=48)
     lathe(part("fan_rotor", "fan_hub"), origin, [(1.5, -2.0), (1.42, -0.95), (1.22, -0.8), (0.0, -0.8)], zs=0.0, seg=32)
 
+    build_duct()
+
     # What the rotor fades into at speed, and the light the ring throws on the glass round it.
     lathe(body("fan_blur"), FAN, [(4.05, -0.9), (1.4, -0.9)], uv=True)
-    lathe(body("glow_fan"), FAN, [(11.5, 0.07), (5.42, 0.07)], uv=True)
+    lathe(body("glow_fan"), FAN, [(14.0, 0.07), (5.42, 0.07)], uv=True)
+
+
+def build_duct():
+    """The air duct under the fan's well, which the vents open into, and the fan's sides, which are
+    seen through them. The fan is let into it between two rings that carry its light."""
+    duct = body("duct")
+    end, deep = HW - WALL, DUCT_DEEP
+    y0, y1 = DUCT_Y - DUCT_HALF, DUCT_Y + DUCT_HALF
+    for z in (-deep, deep):
+        duct.quad(*(duct.v((x, y, z), (0, 0, math.copysign(1, -z))) for x, y in ((-end, y0), (end, y0), (end, y1), (-end, y1))))
+    for y, facing in ((y0, 1), (y1, -1)):
+        duct.quad(*(duct.v((x, y, z), (0, facing, 0)) for x, z in ((-end, -deep), (end, -deep), (end, deep), (-end, deep))))
+    # The housing closes the duct to either side of the fan, so that all the air goes through it.
+    # What can be seen from both sides, here and below, is there twice: only fronts are drawn.
+    x = FAN[0] - 2.1
+    for low, high in ((y0, FAN[1] - 5.85), (FAN[1] + 5.85, y1)):
+        for facing in (1, -1):
+            duct.quad(*(duct.v((x, y, z), (facing, 0, 0)) for y, z in ((low, -deep), (high, -deep), (high, deep), (low, deep))))
+
+    # From the back's side to the screen's: a ring of light, the rotor, and another ring. Heights
+    # are from the middle of the phone. A wall drafted this little faces outwards. It is all wider
+    # than the window in the back, and phone.frag has the same two sizes.
+    ring, rotor = 6.8, 6.1
+    for way in (-1, 1):
+        def turned(mat, node, *points, **more):
+            """A lathe about the fan's axis whose heights go from the phone's middle outwards."""
+            centre, drop = ((0.0, 0.0), HT) if node == "fan_rotor" else (FAN, 0.0)
+            lathe(part(node, mat), centre, list(points), zs=drop, out=float(way), seg=48, **more)
+
+        lathe(body("fan_side"), FAN, [(rotor + 0.07, -1.6), (ring, -1.6)], zs=0.0, out=float(-way), seg=48)
+        turned("led_fan", "body", (ring + 0.001, 1.6), (ring, 1.95), uv=True)
+        turned("fan_side", "body", (ring + 0.001, 1.95), (ring, deep + 0.02))
+        turned("fan_side", "fan_rotor", (rotor + 0.001, 1.42), (rotor, 1.63))
+        turned("fan_side", "fan_rotor", (rotor, 1.42), (3.9, 1.42))
+        lathe(part("fan_rotor", "fan_side"), (0.0, 0.0), [(rotor, -1.42), (3.9, -1.42)], zs=HT, out=float(-way), seg=48)
+        turned("fan_core", "fan_rotor", (4.001, 0.0), (4.0, 1.42))
+        turned("fan_blur", "body", (rotor + 0.011, 0.0), (rotor + 0.01, 1.42), uv=True)
+
+    # The vanes sweep back as they go out, so that from the side each is a slat.
+    vane = part("fan_rotor", "fan_side")
+    vanes, steps = 31, 4
+    for k, side in ((k, side) for k in range(vanes) for side in (1, -1)):
+        rows = []
+        for s in range(steps + 1):
+            r, a = 4.1 + (rotor - 4.15) * s / steps, 2 * math.pi * k / vanes - 0.4 * s / steps
+            run, turn = rotor - 4.15, -0.4 * r         # how far it goes out, and round, for each step
+            size = side * math.hypot(run, turn)
+            normal = ((-turn * math.cos(a) - run * math.sin(a)) / size, (-turn * math.sin(a) + run * math.cos(a)) / size, 0.0)
+            rows.append([vane.v((r * math.cos(a), r * math.sin(a), HT + z), normal) for z in (-1.42, 1.42)])
+        for (a, b), (c, d) in zip(rows, rows[1:]):
+            vane.quad(a, c, d, b)
 
 
 # ---- Print and inlays on the back --------------------------------------------------------------
@@ -611,11 +874,11 @@ def mirrored(centre, points):
     return [(centre[0] - x, centre[1] + y) for x, y in points]
 
 
-def glow(centre):
+def glow(centre, mat="glow_logo"):
     """The light a lit inlay throws on the glass round it: a soft patch the shader shapes."""
-    gw, gh = 9.5, 10.5
+    gw, gh = 12.5, 13.5
     corners = [(-gw, -gh), (gw, -gh), (gw, gh), (-gw, gh)]
-    on_back(body("glow_logo"), mirrored(centre, corners), lift=0.07, uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    on_back(body(mat), mirrored(centre, corners), lift=0.07, uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
 
 
 def build_emblem():
@@ -671,10 +934,9 @@ LOGO_CORE = [
 ]
 
 
-def build_logo():
+def build_logo(centre=(bx(13.65), by(149.5)), mat="led_badge", lift=LIFT, light="glow_logo"):
     """The badge near the bottom that lights up."""
-    centre = (bx(13.65), by(149.5))
-    mesh = body("led_logo")
+    mesh = body(mat)
 
     def across(points):
         return [(-x, y) for x, y in points]
@@ -682,8 +944,8 @@ def build_logo():
     # Up the left of the middle piece, then back down its right.
     core = LOGO_CORE + across(LOGO_CORE)[-2:0:-1]
     for piece in (LOGO_SIDE, across(LOGO_SIDE), core):
-        fill_on_back(mesh, mirrored(centre, piece))
-    glow(centre)
+        fill_on_back(mesh, mirrored(centre, piece), lift)
+    glow(centre, light)
 
 
 # Letters on a unit square, as strokes. Thin and wide, like the wordmark's.
@@ -696,7 +958,154 @@ LETTERS = {
     "G": [[(1, 0.8), (0.8, 1), (0.2, 1), (0, 0.8), (0, 0.2), (0.2, 0), (0.8, 0), (1, 0.2), (1, 0.5), (0.55, 0.5)]],
     "I": [[(0.5, 0), (0.5, 1)]],
     "C": [[(1, 0.8), (0.8, 1), (0.2, 1), (0, 0.8), (0, 0.2), (0.2, 0), (0.8, 0), (1, 0.2)]],
+    "O": [[(0.8, 1), (0.2, 1), (0, 0.8), (0, 0.2), (0.2, 0), (0.8, 0), (1, 0.2), (1, 0.8), (0.8, 1)]],
+    "L": [[(0, 1), (0, 0), (1, 0)]],
+    "N": [[(0, 0), (0, 1), (1, 0), (1, 1)]],
+    "S": [[(1, 0.85), (0.85, 1), (0.15, 1), (0, 0.85), (0, 0.62), (0.15, 0.5), (0.85, 0.5), (1, 0.38), (1, 0.15),
+           (0.85, 0), (0.15, 0), (0, 0.15)]],
 }
+
+# What is written on the cooling band is made of dots, five high.
+DOTTED = {
+    "C": (".#####", "#.....", "#.....", "#.....", ".#####"),
+    "O": (".####.", "#....#", "#....#", "#....#", ".####."),
+    "L": ("#....", "#....", "#....", "#....", "#####"),
+    "I": ("#", "#", "#", "#", "#"),
+    "N": ("#....#", "##...#", "#.#..#", "#..#.#", "#...##"),
+    "G": (".#####", "#.....", "#.....", "#....#", ".#####"),
+    "S": (".####.", "#.....", ".####.", ".....#", ".####."),
+    "Y": ("#...#", "#...#", ".#.#.", "..#..", "..#.."),
+    "T": ("#####", "..#..", "..#..", "..#..", "..#.."),
+    "E": ("######", "#.....", "######", "#.....", "######"),
+    "M": ("#...#", "##.##", "#.#.#", "#...#", "#...#"),
+}
+
+
+def bend(centre_x, start, end, steps=8):
+    """Half of the wordmark's round letters: from `start` to `end`, in degrees."""
+    return [(centre_x + 1.1 * math.cos(math.radians(start + (end - start) * k / steps)),
+             1.1 + 1.1 * math.sin(math.radians(start + (end - start) * k / steps))) for k in range(steps + 1)]
+
+
+# The wordmark on the battery, in millimetres: how far up the back each letter starts, and its strokes,
+# along it and up from its foot. The R and the E are open at the back, and the A has no bar.
+BRAND = [
+    (92.6, [[(0, 2.2), (2.4, 2.2), (2.95, 1.9), (2.95, 1.4), (2.4, 1.1), (0, 1.1), (0, 0)], [(1.9, 1.1), (2.95, 0)]]),
+    (87.9, [[(0, 2.2), (3.1, 2.2)], [(3.1, 1.1), (0, 1.1), (0, 0), (3.1, 0)]]),
+    (83.1, [[(1.4, 0), (0, 0), (0, 2.2)] + bend(1.7, 90, -90) + [(1.4, 0)]]),
+    (78.5, [[(0, 0), (0, 2.2), (1.55, 0.05), (3.1, 2.2), (3.1, 0)]]),
+    (73.75, [[(0, 0), (1.45, 2.2), (2.9, 0)]]),
+    (69.9, [[(2.9, 2.2)] + bend(1.1, 90, 270) + [(2.8, 0), (2.8, 1.1)]]),
+    (65.5, [[(0, 0), (0, 2.2)]]),
+    (64.1, [[(2.9, 2.2)] + bend(1.1, 90, 270) + [(2.9, 0)]]),
+]
+
+
+def lettering(mesh, text, x, y, cap, wide, gap, weight, lift):
+    """`text` as strokes, from (x, y) in millimetres from the back's top left corner: the foot of its
+    first letter."""
+    along = 0.0
+    for letter in text:
+        if letter == " ":
+            along += wide * 0.8
+            continue
+        width = 0.0 if letter == "I" else wide
+        for line in LETTERS[letter]:
+            pts = [(along + (0.0 if letter == "I" else a * width), b * cap) for a, b in line]
+            stroke(mesh, [(bx(x + a), by(y - b)) for a, b in pts], weight, lift)
+        along += width + gap
+
+
+def dotted(mesh, text, x, y, pitch, size, lift):
+    """`text` in dots, reading up the back: `x` is its letters' tops, and `y` where it starts."""
+    for letter in text:
+        rows = DOTTED[letter]
+        for down, row in enumerate(rows):
+            for along, dot in enumerate(row):
+                if dot == "#":
+                    cx, cy = x + down * pitch, y - along * pitch
+                    on_back(mesh, flat(rectangle(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2)), lift)
+        y -= (len(rows[0]) - 1) * pitch + 0.6
+
+
+def curve(points, steps=5):
+    """A smooth line through `points` (Catmull-Rom), which starts at the first and ends at the last."""
+    ends = [points[0]] + list(points) + [points[-1]]
+    out = [points[0]]
+    for a, b, c, d in zip(ends, ends[1:], ends[2:], ends[3:]):
+        for k in range(1, steps + 1):
+            t = k / steps
+            out.append(tuple(0.5 * (2 * b[i] + (c[i] - a[i]) * t + (2 * a[i] - 5 * b[i] + 4 * c[i] - d[i]) * t * t
+                                    + (3 * b[i] - a[i] - 3 * c[i] + d[i]) * t ** 3) for i in (0, 1)))
+    return out
+
+
+def oval(cx, cy, rx, ry, start=0, end=360, steps=20):
+    """Part of an oval, from `start` to `end` in degrees: 0 is to the right, and 90 is down."""
+    return [(cx + rx * math.cos(math.radians(start + (end - start) * k / steps)),
+             cy + ry * math.sin(math.radians(start + (end - start) * k / steps))) for k in range(steps + 1)]
+
+
+def build_plate(mesh, lift):
+    """The chip maker's plate on the cooling band: its name, the chip's, and its flame.
+
+    The name Snapdragon and the flame are Qualcomm's trademarks. They are drawn because the phone
+    has them there, and no right to them is passed on."""
+    sheet("badge", rectangle(58.4, 38.3, 69.45, 49.2), lift - 0.04)
+
+    def line(points, width, closed=False):
+        stroke(mesh, flat(points[:-1] if closed else points), width, lift, closed=closed)
+
+    # The name: small letters from `top` to `foot`, whose bowls are ovals.
+    weight, top, foot = 0.17, 39.54, 40.27
+    middle, tall, wide = (top + foot) / 2, (foot - top) / 2, 0.34
+
+    def arch(x, right):
+        """The letter n."""
+        line([(x, top - 0.08), (x, foot + 0.08)], weight)
+        half = (right - x) / 2
+        line(oval(x + half, top + half, half, half, 180, 360, 10) + [(right, foot + 0.08)], weight)
+
+    line(curve([(60.12, 39.32), (59.95, 39.19), (59.72, 39.18), (59.52, 39.34), (59.55, 39.56), (59.8, 39.71),
+                (60.05, 39.85), (60.12, 40.06), (59.95, 40.25), (59.7, 40.28), (59.46, 40.13)], 3), weight)
+    arch(60.5, 61.1)
+    for x in (61.83, 63.83, 65.4, 66.4, 67.42):
+        line(oval(x, middle, wide, tall), weight, closed=True)
+    for x in (62.19, 65.76):
+        line([(x, top - 0.08), (x, foot + 0.08)], weight)
+    line([(62.51, top - 0.08), (62.51, 40.72)], weight)
+    line(oval(62.87, middle, wide, tall), weight, closed=True)
+    line([(64.19, 39.1), (64.19, foot + 0.08)], weight)
+    line([(64.52, top - 0.08), (64.52, foot + 0.08)], weight)
+    line(curve([(64.52, 39.82), (64.64, 39.62), (64.88, top)], 3), weight)
+    line([(66.76, top - 0.08), (66.76, 40.36)] + oval(66.42, 40.36, 0.34, 0.33, 0, 150, 8)[1:], weight)
+    arch(68.03, 68.65)
+
+    # The chip.
+    line(oval(60.12, 45.08, 0.6, 0.5), 0.23, closed=True)
+    line(oval(60.14, 46.13, 0.73, 0.54), 0.23, closed=True)
+    weight = 0.15
+    line([(59.98, 47.28), (59.41, 47.28), (59.41, 48.2), (59.98, 48.2)], weight)
+    line([(59.41, 47.73), (59.92, 47.73)], weight)
+    line([(60.34, 47.18), (60.34, 48.27)], weight)
+    line([(60.73, 47.52), (60.73, 48.27)], weight)
+    line([(60.73, 47.19), (60.73, 47.35)], weight)
+    line([(61.14, 47.28), (61.14, 48.05), (61.22, 48.2), (61.38, 48.2)], weight)
+    line([(60.98, 47.58), (61.37, 47.58)], weight)
+    line([(61.58, 47.87)] + oval(61.89, 47.87, 0.31, 0.34, 0, -320, 16), weight)
+
+    # The flame: its sweeps, and the corners where they meet.
+    flame = [curve(run) for run in (
+        [(69.05, 41.5), (68.2, 41.48), (67.6, 41.6), (67.0, 41.9), (66.5, 42.23), (66.1, 42.58), (65.8, 42.95), (65.47, 43.3)],
+        [(65.38, 42.7), (65.1, 42.95), (64.8, 43.35), (64.6, 43.8), (64.53, 44.25), (64.62, 44.7), (64.85, 45.13),
+         (65.2, 45.46), (65.7, 45.77), (66.2, 46.06), (66.62, 46.42), (66.93, 46.85), (67.1, 47.35), (67.14, 47.9), (67.04, 48.55)],
+        [(66.96, 48.3), (66.76, 47.86), (66.5, 47.43), (66.17, 47.1), (65.7, 46.83), (65.0, 46.6), (64.5, 46.35), (64.2, 45.95)],
+        [(64.3, 46.6), (64.6, 47.3), (65.0, 47.95), (65.4, 48.5), (65.85, 49.0)],
+        [(69.45, 49.0), (69.45, 45.27)],
+        [(69.0, 45.07), (68.5, 44.82), (68.0, 44.57), (67.5, 44.25), (67.15, 43.87), (66.97, 43.4), (66.91, 42.9),
+         (66.98, 42.48), (67.2, 42.1), (67.55, 41.82), (68.1, 41.63)],
+    )]
+    fill_on_back(mesh, flat([point for run in flame for point in run]), lift)
 
 
 def build_print():
@@ -716,6 +1125,271 @@ def build_print():
         stroke(mesh, [(x + 0.8, by(tip - 0.8)), (x, by(tip)), (x - 0.8, by(tip - 0.8))], 0.2 - 0.03 * k)
     stroke(mesh, [(x, by(83.0)), (x, by(142.8))], 0.3)
     stroke(mesh, [(x, by(156.6)), (x, by(162.2))], 0.3)
+
+
+# ---- Behind a see-through back -----------------------------------------------------------------
+# Measured in millimetres from the back's top left corner, as you look at it. The glass is where the
+# opaque back is, with a painted border; everything here is on a floor under it, so that it moves
+# against the border as the phone turns. The floor has no openings: the shader leaves out of it, and
+# of what lies on it, whatever is inside HOLES.
+
+HOLES = [(CAM1, CAM_R), (CAM2, CAM_R), (FAN, FAN_R), (FLASH, FLASH_R), (CAM3, CAM3_R)]
+FLOOR = -0.62
+WINDOW = [(3.58, 3.46), (72.8, 3.46), (72.8, 160.4), (3.58, 160.4), (3.58, 113.5), (5.3, 111.5), (5.3, 92.6), (3.58, 90.6)]
+SHROUD_TOP = 34.65
+
+
+def flat(points):
+    return [(bx(x), by(y)) for x, y in points]
+
+
+def rectangle(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def rounded(points, radius, steps=6):
+    """The outline with its corners taken off, `steps` + 1 points to a corner."""
+    count, out = len(points), []
+    for k in range(count):
+        a, b, c = points[k - 1], points[k], points[(k + 1) % count]
+        ends = []
+        for other in (a, c):
+            length = math.hypot(other[0] - b[0], other[1] - b[1])
+            cut = min(radius, length * 0.49) / length
+            ends.append((b[0] + (other[0] - b[0]) * cut, b[1] + (other[1] - b[1]) * cut))
+        for s in range(steps + 1):
+            u = s / steps
+            out.append(tuple((1 - u) ** 2 * ends[0][i] + 2 * u * (1 - u) * b[i] + u * u * ends[1][i] for i in range(2)))
+    return out
+
+
+def sheet(mat, points, lift, edge=None, of=""):
+    """A flat part, with a dark line round it if `edge` says how wide. `of` ends the names of the
+    materials that Golden Saga has its own of."""
+    fill_on_back(body(mat), flat(points), lift)
+    if edge:
+        stroke(body("seam" + of), flat(points), edge, lift + 0.03, closed=True)
+
+
+def build_window(contour):
+    """The painted border, the edge it has down to the floor, and the glass over all of it."""
+    window = rounded(WINDOW, 0.6, 3)
+    hole = flat(window)[::-1]
+    # Counter-clockwise from the front, as the frame's own outline is, whose points it shares.
+    if sum(hole[k][0] * hole[(k + 1) % len(hole)][1] - hole[(k + 1) % len(hole)][0] * hole[k][1] for k in range(len(hole))) < 0:
+        hole.reverse()
+    rim = [(x - nx * LIP_BACK, y - ny * LIP_BACK) for (x, y), (nx, ny) in contour]
+    # The opening has a hollow in it, so the border is cut into two plain shapes, through the
+    # corners at its top left and bottom right, rather than fanned round its middle.
+    mesh = body("mask")
+
+    def arc(points, start, end):
+        return [points[(start + k) % len(points)] for k in range((end - start) % len(points) + 1)]
+
+    def corner(points, x, y):
+        return min(range(len(points)), key=lambda k: math.hypot(points[k][0] - x, points[k][1] - y))
+
+    (o0, i0), (o1, i1) = ((corner(rim, x, y), corner(hole, x, y)) for x, y in ((HW, HH), (-HW, -HH)))
+    for (oa, ia), (ob, ib) in (((o0, i0), (o1, i1)), ((o1, i1), (o0, i0))):
+        fill_on_back(mesh, arc(rim, oa, ob) + arc(hole, ia, ib)[::-1], 0.0)
+    for k in range(len(hole)):
+        (x0, y0), (x1, y1) = hole[k], hole[(k + 1) % len(hole)]
+        length = math.hypot(x1 - x0, y1 - y0)
+        if length < 1e-6:
+            continue
+        normal = (-(y1 - y0) / length, (x1 - x0) / length, 0.0)
+        mesh.quad(*(mesh.v(p, normal) for p in (
+            (x0, y0, -HT), (x1, y1, -HT), (x1, y1, -HT - FLOOR), (x0, y0, -HT - FLOOR))))
+    fill_on_back(body("glass_back"), hole, 0.02)
+    # What comes up through the floor has sides, now that they can be seen.
+    for centre, radius in HOLES:
+        lathe(body("fan_wall" if centre == FAN else "cam_wall"), centre, [(radius + 0.04, FLOOR), (radius, 0.0)],
+              seg=RING if radius > 3 else 40)
+
+
+def block(mat, points, lift, height):
+    """A flat part that stands up from what is under it: its top, and its sides."""
+    corners = flat(points)
+    fill_on_back(body(mat), corners, lift + height)
+    mesh, count = body(mat), len(corners)
+    cx, cy = (sum(p[i] for p in corners) / count for i in (0, 1))
+    for (x0, y0), (x1, y1) in zip(corners, corners[1:] + corners[:1]):
+        length = math.hypot(x1 - x0, y1 - y0)
+        normal = ((y1 - y0) / length, (x0 - x1) / length, 0.0)
+        if normal[0] * (x0 + x1 - 2 * cx) + normal[1] * (y0 + y1 - 2 * cy) < 0:
+            normal = (-normal[0], -normal[1], 0.0)
+        mesh.quad(*(mesh.v(p, normal) for p in (
+            (x0, y0, -HT - lift), (x1, y1, -HT - lift), (x1, y1, -HT - lift - height), (x0, y0, -HT - lift - height))))
+
+
+def turned_disc(mat, centre, profile, seg):
+    """A lathe on the back whose material is told how far each point is from the middle, across and
+    up, for the sheen that turned metal has. `profile` goes inwards, and may end at 0."""
+    mesh = body(mat)
+    for (r0, h0), (r1, h1) in zip(profile, profile[1:]):
+        length = math.hypot(r0 - r1, h1 - h0)
+        out, back = (h1 - h0) / length, (r0 - r1) / length
+        rows = []
+        for k in range(seg + 1):
+            c, s = math.cos(2 * math.pi * k / seg), math.sin(2 * math.pi * k / seg)
+            # At the very middle it still has a direction, or the sheen would have none there.
+            rows.append([mesh.v((centre[0] + r * c, centre[1] + r * s, -HT - h), (out * c, out * s, -back), (max(r, 0.05) * c, max(r, 0.05) * s))
+                         for r, h in ((r0, h0), (r1, h1))])
+        for (a, b), (c, d) in zip(rows, rows[1:]):
+            mesh.quad(a, c, d, b)
+
+
+def build_screw(x, y, lift=-0.44, of=""):
+    """A turned head in its seat, with a six-pointed socket."""
+    centre = (bx(x), by(y))
+    lathe(body("seam" + of), centre, [(1.5, lift), (1.38, lift)], seg=24)
+    turned_disc("screw" + of, centre, [(1.4, lift), (1.24, lift + 0.12), (0.0, lift + 0.12)], 24)
+    star = [(0.52 + 0.13 * math.cos(6 * a), a) for a in (2 * math.pi * k / 36 for k in range(36))]
+    fill_on_back(body("socket" + of), [(centre[0] + r * math.sin(a), centre[1] + r * math.cos(a)) for r, a in star], lift + 0.14)
+
+
+def build_shroud(points, of=""):
+    """The metal over the fan's duct, and the three tabs that hold the fan's housing to it."""
+    sheet("shroud" + of, points, -0.50, 0.14, of)
+    if of:
+        return
+    for angle in (30, 150, 270):
+        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        corners = [(6.2, -1.15), (6.66, -0.68), (7.35, -0.68), (7.35, 0.68), (6.66, 0.68), (6.2, 1.15)]
+        fill_on_back(body("fan_tab"), [(FAN[0] + r * c - w * s, FAN[1] + r * s + w * c) for r, w in corners], -0.40)
+
+
+def build_clear():
+    """Moonlight and Dusk: the antenna coil with the chip in it, the cooling band, the battery."""
+    sheet("cloth", rectangle(3.0, 3.0, 73.4, 161.0), FLOOR)
+
+    # The two cameras' brackets.
+    sheet("plate", rectangle(6.6, 3.8, 20.7, 18.3), -0.52, 0.12)
+    sheet("plate", rectangle(4.75, 18.3, 22.3, SHROUD_TOP), -0.52, 0.12)
+
+    # Round each main camera, a turned rim that lies on the glass.
+    for centre in (CAM1, CAM2):
+        turned_disc("cam_collar", centre, [(6.72, 0.02), (6.62, 0.05), (5.98, 0.05), (5.90, 0.0)], RING)
+
+    # The coil. The shader draws its turns, from where the board and its own outer edge are.
+    coil = rounded([(24.3, 5.5), (70.0, 5.5), (70.0, 31.6), (66.4, 34.25), (46.0, 34.25), (42.8, 32.05), (24.3, 32.05)], 5.2, 7)
+    sheet("coil", coil, -0.50, 0.14)
+
+    # What the flash and the small camera stand in.
+    for centre, radius in ((FLASH, FLASH_R), (CAM3, CAM3_R)):
+        lathe(body("plate"), centre, [(4.05, -0.44), (2.75, -0.44)], seg=40)
+        lathe(body("small_ring"), centre, [(2.75, -0.42), (radius, -0.42)], seg=40)
+
+    # The board, let into the coil, with the lines and the parts on it.
+    board = rounded(rectangle(35.9, 10.85, 65.3, 27.7), 1.0, 3)
+    sheet("board", board, -0.44, 0.22)
+    trace, low = body("trace"), -0.41
+    for y0, y1 in ((17.75, 18.9), (18.72, 19.9), (19.7, 20.9), (20.6, 21.85)):
+        stroke(trace, flat([(40.0, y0), (42.5 - 0.3 * (y0 - 17.75), y0), (43.8, y1), (46.6, y1)]), 0.15, low)
+    stroke(trace, flat([(38.3, 21.75), (42.3, 21.75), (43.7, 22.9), (46.6, 22.9)]), 0.15, low)
+    stroke(trace, flat([(41.3, 24.6), (43.2, 23.9), (46.6, 23.9)]), 0.15, low)
+    for y0 in (18.05, 18.98, 19.9, 20.83, 21.75):
+        stroke(trace, flat([(36.1, y0), (37.4, y0)]), 0.15, low)
+    stroke(trace, flat([(36.1, 24.6), (37.0, 24.6)]), 0.15, low)
+    for y0, y1 in ((16.0, 15.7), (17.1, 16.6), (18.2, 17.55), (19.2, 18.45)):
+        stroke(trace, flat([(60.7, y0), (61.6, y0), (62.4, y1), (63.6, y1)]), 0.15, low)
+    stroke(trace, flat([(60.7, 20.3), (63.3, 20.3), (63.3, 21.6), (60.7, 21.6)]), 0.15, low)
+    stroke(trace, flat([(60.7, 22.7), (62.4, 22.7), (62.4, 23.4), (63.1, 24.2), (63.9, 24.2), (63.9, 25.4)]), 0.15, low)
+    for x in (38.2, 39.25, 40.3, 41.35, 42.4):
+        stroke(trace, [(bx(x) + 0.27 * math.cos(2 * math.pi * k / 12), by(14.35) + 0.27 * math.sin(2 * math.pi * k / 12)) for k in range(12)],
+               0.08, low, closed=True)
+
+    def component(x, y, length, width, across):
+        """A part on the board, and the contact at each of its ends."""
+        half, thick = length / 2, width / 2
+        end = min(0.3, length * 0.3)
+        for mat, a, b, size, height in (("component", -half + end, half - end, thick, 0.13),
+                                        ("contact", -half, -half + end, thick, 0.15), ("contact", half - end, half, thick, 0.15)):
+            corners = [(a, -size), (b, -size), (b, size), (a, size)]
+            block(mat, [(x + u, y + v) if across else (x + v, y + u) for u, v in corners], -0.44, height)
+
+    for k in range(5):
+        component(38.3 + 1.04 * k, 12.95, 0.95, 0.42, False)
+        component(38.1 + 1.04 * k, 15.6, 0.95, 0.42, False)
+        component(37.85, 18.05 + 0.925 * k, 1.05, 0.44, True)
+        for y in (24.05, 25.25):
+            component(37.55 + 0.68 * k, y, 0.62, 0.36, False)
+    for k in range(4):
+        component(39.65, 17.75 + 0.95 * k, 1.05, 0.44, True)
+    for k in range(6):
+        component(63.95, 14.8 + 0.9 * k, 0.85, 0.42, True)
+    for x, y, length in ((44.7, 12.25, 0.9), (44.7, 13.05, 0.9), (63.2, 12.6, 0.8), (64.0, 22.6, 0.6), (63.1, 26.1, 0.6), (64.0, 25.75, 0.6)):
+        component(x, y, length, 0.44, True)
+
+    # The chip stands on it, on a row of contacts to each side.
+    for k in range(11):
+        for y in (12.55, 25.95):
+            on_back(trace, flat(rectangle(48.0 + k - 0.3, y - 0.2, 48.0 + k + 0.3, y + 0.2)), low)
+    for k in range(9):
+        for x in (46.3, 61.0):
+            if x < 50 and k < 2:
+                continue                 # the screw is there
+            on_back(body("badge"), flat(rectangle(x - 0.25, 15.9 + k - 0.2, x + 0.25, 15.9 + k + 0.2)), -0.405)
+    block("chip", rounded(rectangle(46.5, 12.75, 60.8, 25.75), 0.4, 2), -0.44, 0.17)
+    stroke(body("small_ring"), flat([(46.9, 12.86), (60.4, 12.86)]), 0.12, -0.26)
+
+    # The X on the chip, which lights: two bent pieces, one the other turned half round.
+    centre, piece = (bx(53.7), by(19.17)), [
+        (-5.4, 3.32), (-1.1, 3.32), (0.38, 1.6), (-0.3, 1.0), (-1.6, 2.36), (-3.2, 2.36), (0.0, -0.85), (-5.2, -4.75), (-1.65, -0.72)]
+    for way in (1, -1):
+        fill_on_back(body("led_logo_clear"), mirrored(centre, [(way * x, way * y) for x, y in piece]), -0.24)
+    glow(centre, "glow_logo_clear")
+
+    # The band over the fan's duct, and what is written on it.
+    build_shroud([(3.0, SHROUD_TOP), (66.4, SHROUD_TOP), (69.6, 32.5), (73.4, 32.5), (73.4, 57.7), (3.0, 57.7)])
+    etch = body("etch")
+    dotted(body("dots"), "COOLING", 28.55, 48.5, 0.22, 0.15, -0.46)
+    dotted(body("dots"), "SYSTEM", 30.17, 48.04, 0.22, 0.15, -0.46)
+    build_plate(etch, -0.42)
+
+    # The battery: its two halves outlined, and the brand up its side.
+    lift = FLOOR + 0.04
+    for line in (
+        [(7.95, 59.35), (7.95, 134.6), (12.8, 139.8), (37.95, 139.8), (37.95, 123.2)],
+        [(11.1, 61.65), (13.3, 59.45), (37.95, 59.45), (37.95, 75.0)],
+        [(68.4, 59.45), (39.15, 59.45), (39.15, 73.5)],
+        [(39.15, 122.0), (39.15, 139.8), (65.8, 139.8)],
+        [(8.0, 136.4), (8.0, 139.8), (11.3, 139.8)],
+        [(68.4, 102.0), (68.4, 137.2)],
+        [(68.4, 138.1), (68.4, 139.8), (66.7, 139.8)],
+    ):
+        stroke(etch, flat(line), 0.26, lift)
+    stroke(etch, flat([(37.95, 77.85), (39.15, 76.6), (39.15, 118.95), (37.95, 120.2)]), 0.26, lift, closed=True)
+    for piece in (
+        [(9.2, 59.35), (11.4, 59.35), (9.2, 61.6)],
+        [(37.82, 74.2), (39.28, 72.95), (39.28, 74.55), (37.82, 75.8)],
+        [(37.82, 122.1), (39.28, 120.85), (39.28, 122.5), (37.82, 123.75)],
+        [(67.2, 94.8), (68.53, 96.2), (68.53, 102.0), (67.2, 100.6)],
+    ):
+        on_back(etch, flat(piece), lift)
+    for y, strokes in BRAND:
+        for line in strokes:
+            stroke(body("brand"), [(bx(68.4 - up), by(y - along)) for along, up in line], 0.38, lift)
+
+    # The cover over the speaker, and the badge on it.
+    stroke(body("seam"), flat([(3.0, 142.26), (73.4, 142.26)]), 0.16, lift)
+    build_logo((bx(13.7), by(152.2)), "led_logo_clear", lift, "glow_logo_clear")
+    for x, y in ((4.63, 6.0), (31.8, 6.3), (43.4, 4.2), (71.1, 6.0), (23.8, 20.0), (45.0, 16.6), (33.7, 33.4), (71.6, 30.7),
+                 (3.9, 32.7), (4.1, 52.8), (20.9, 51.3), (68.8, 50.9), (32.6, 144.7), (51.7, 144.7), (71.6, 144.9),
+                 (31.4, 158.3), (44.9, 158.3), (71.7, 159.2), (4.4, 146.2), (4.4, 159.0)):
+        build_screw(x, y, -0.38 if (x, y) in ((31.8, 6.3), (23.8, 20.0), (45.0, 16.6), (33.7, 33.4)) else -0.44)
+
+
+def build_saga():
+    """Golden Saga: black over the cameras, the silver band with its name on it, and carbon fibre."""
+    sheet("panel", rectangle(3.0, 3.0, 73.4, SHROUD_TOP + 3.0), FLOOR + 0.02)
+    sheet("carbon", rectangle(3.0, 55.0, 73.4, 161.0), FLOOR)
+    build_shroud([(3.0, SHROUD_TOP), (73.4, SHROUD_TOP), (73.4, 56.4), (24.6, 56.4), (22.9, 58.1), (3.0, 58.1)], "_saga")
+    lettering(body("gilt"), "GOLDEN SAGA", 36.0, 53.9, 2.0, 1.75, 0.55, 0.36, -0.44)
+    build_screw(20.9, 51.3, of="_saga")
+    build_screw(68.5, 52.4, of="_saga")
+    build_screw(4.1, 52.8, of="_saga")
+    build_logo((bx(38.07), by(140.0)), "led_logo_saga", -0.52, "glow_logo_saga")
 
 
 # ---- The front and the sides -------------------------------------------------------------------
@@ -752,56 +1426,94 @@ def build_sides():
                [(pill(width, width, 16), 0.0), (pill(width * 0.6, width * 0.6, 16), -width * 0.75)],
                ["vent"], "vent")
 
-    # Right: what your fingers find. A shoulder trigger at each end: a long scoop that slopes from
-    # its rim, which has a fine edge to it, down to a narrow channel along the middle. The channel
-    # is where the trigger's light shows. What it throws up the scoop is a patch the shader shapes,
-    # whose uv is how far a point is from the channel's floor: 0 on it, 1 as far as the light goes.
-    rim = pill(15.56, 5.26, 32)
-    lit, reach = 7.1 / 2, 3.6
+    # Right: what your fingers find. A shoulder trigger at each end: a pad that fills its opening but
+    # for a hair of a seam. Its face comes up level with the frame and no further, and its edge rolls
+    # down into the seam. Along the middle a frosted slit is let into it, which is where its light shows.
+    # What that throws on the pad and the frame is a skin over both, which the shader shapes: its uv
+    # is how far a point is from the slit's middle, along and across, in millimetres.
+    long, wide = 15.48, 5.18
+    roll, crown, level = 1.85, 0.32, -0.01
+    foot = level - crown
+    slit, slot = pill(7.4, 1.24, 48), pill(7.5, 1.34, 48)
+    top = pill(long - 2 * roll, wide - 2 * roll, 48)
     for y in (14.0, H - 14.0):
         pocket("right", by(y), 0.0,
-               [(pill(15.8, 5.5, 32), 0.0), (rim, -0.1), (scoop(rim, 7.4, 1.1), -0.5), (scoop(rim, 7.1, 0.5), -0.74)],
-               ["frame_polish", "frame_polish", "trigger"], "trigger")
-        place = placer("right", by(y), 0.0)
-        for a0, a1, u0, u1 in ((-lit - reach, -lit, -1.0, 0.0), (-lit, lit, 0.0, 0.0), (lit, lit + reach, 0.0, 1.0)):
-            fan_fill(body("glow_trigger"),
-                     [place(a0, -reach, 0.07), place(a1, -reach, 0.07), place(a1, reach, 0.07), place(a0, reach, 0.07)],
-                     SIDES["right"][3], [(u0, -1.0), (u1, -1.0), (u1, 1.0), (u0, 1.0)])
-    # Where the fan's air goes in and out, on both sides: a plate sunk a little into the frame with
-    # a slot down each side of it and one round each end, and four bridges holding its middle.
-    for side in ("right", "left"):
-        pocket(side, by(42.5), 0.0,
-               [(pill(15.8, 4.3, 32), 0.0), (pill(15.5, 4.0, 32), -0.15), (pill(15.4, 3.9, 32), -1.4)],
+               [(pill(15.8, 5.5, 48), 0.0), (pill(15.7, 5.4, 48), -0.09), (pill(15.7, 5.4, 48), -0.6)],
                ["frame_polish", "vent"], "vent")
-        stack(side, by(42.5), 0.0,
-              [(pill(13.8, 2.6, 32), -1.4), (pill(13.8, 2.6, 32), -0.35), (pill(13.4, 2.2, 32), -0.15)],
-              ["vent", "frame_polish"], "frame")
-        for a in (-5.375, 5.375):
-            for b in (-1.54, 1.54):
-                stack(side, by(42.5) + a, b, [(box(0.75, 0.98), -1.4), (box(0.75, 0.98), -0.15)],
-                      ["vent"], "frame", sharp=True)
+        stack("right", by(y), 0.0, [(pill(long, wide, 48), -0.6), (pill(long, wide, 48), foot)], ["trigger_pad"], None)
+        cushion("trigger_pad", "right", by(y), long, wide, foot, roll, crown)
+        place, out = placer("right", by(y), 0.0), SIDES["right"][3]
+        # Point to point: the slit comes so close to this ring that washer would cut across its ends.
+        flat = body("trigger_pad")
+        inner, outer = ([flat.v(place(a, b, level), out) for a, b in shape] for shape in (slot, top))
+        for k in range(48):
+            flat.quad(inner[k], inner[(k + 1) % 48], outer[(k + 1) % 48], outer[k])
+        stack("right", by(y), 0.0, [(slot, level), (slit, level - 0.07)], ["trigger_edge"], None)
+        cushion("trigger", "right", by(y), 7.4, 1.24, level - 0.07, 0.45, 0.06)
+        fan_fill(body("trigger"), [place(a, b, level - 0.01) for a, b in pill(6.5, 0.34, 48)], out)
+        skin = body("glow_trigger")
+        cushion("glow_trigger", "right", by(y), long, wide, foot, roll, crown, lift=LIFT)
+        inner, outer = ([skin.v(place(a, b, LIFT), out, (a, b)) for a, b in shape] for shape in
+                        (pill(15.8, 5.5, 48), pill(16.4, 7.9, 48)))
+        for k in range(48):
+            skin.quad(inner[k], inner[(k + 1) % 48], outer[(k + 1) % 48], outer[k])
+        inner, outer = ([skin.v(place(a, b, level + LIFT), out, (a, b)) for a, b in shape] for shape in (slot, top))
+        for k in range(48):
+            skin.quad(inner[k], inner[(k + 1) % 48], outer[(k + 1) % 48], outer[k])
+    # Where the fan's air goes in and out, on both sides: an opening right through to the duct, with
+    # a bar along its middle that three pairs of bridges hold, set back from the frame's face.
+    corner = 0.3
+    for side in ("right", "left"):
+        opening = pill(15.4, 3.9, 32)
+        pocket(side, DUCT_Y, 0.0, [(pill(15.8, 4.3, 32), 0.0), (pill(15.5, 4.0, 32), -0.15), (opening, -WALL)],
+               ["frame_polish", "duct"], None)
+        washer(body("duct"), bar(2 * DUCT_HALF, 2 * DUCT_DEEP), opening,
+               lambda a, b, place=placer(side, DUCT_Y, 0.0): place(a, b, -WALL), tuple(-c for c in SIDES[side][3]))
+        stack(side, DUCT_Y, 0.0, [(pill(13.1, 1.5, 32), -WALL), (pill(13.1, 1.5, 32), -0.1), (pill(12.9, 1.3, 32), 0.0)],
+              ["duct", "frame_polish"], "frame")
+        fan_fill(body("duct"), [placer(side, DUCT_Y, 0.0)(a, b, -WALL) for a, b in pill(13.1, 1.5, 32)],
+                 tuple(-c for c in SIDES[side][3]))
+        for a in (-4.87, 0.0, 4.87):
+            for way in (-1, 1):
+                stack(side, DUCT_Y + a, way * 1.35, [(box(0.6, 1.24), -WALL), (box(0.6, 1.24), -0.4)],
+                      ["duct"], "frame", sharp=True)
+                # What rounds the corners of the openings either side of it.
+                for da in (-1, 1):
+                    for edge in (0.74, 1.955):
+                        lean = corner if edge < 1 else -corner
+                        fillet = [(da * 0.29, way * edge), (da * (0.3 + corner), way * edge), (da * 0.29, way * (edge + lean))]
+                        middle = [sum(p[i] for p in fillet) / 3 for i in range(2)]
+                        fillet.sort(key=lambda p: math.atan2(p[1] - middle[1], p[0] - middle[0]))
+                        stack(side, DUCT_Y + a, 0.0, [(fillet, -WALL), (fillet, -0.4)], ["duct"], "frame", sharp=True)
     # Volume.
     pocket("right", by(65.05), 0.0, [(pill(20.3, 3.0, 32), 0.0), (pill(20.24, 2.94, 32), -0.35)], ["vent"], "vent")
     stack("right", by(65.05), 0.0,
           [(pill(19.9, 2.6, 32), -0.35), (pill(19.84, 2.54, 32), 0.4), (pill(19.5, 2.2, 32), 0.6)],
           ["frame", "frame_polish"], "frame")
-    # Power: round, with a polished middle.
+    # Power: round, its face turned on a lathe, with a dish in the middle for a fingertip.
     pocket("right", by(84.4), 0.0, [(pill(5.84, 5.84, 32), 0.0), (pill(5.78, 5.78, 32), -0.35)], ["vent"], "vent")
     stack("right", by(84.4), 0.0,
-          [(pill(5.4, 5.4, 32), -0.35), (pill(5.34, 5.34, 32), 0.34), (pill(4.9, 4.9, 32), 0.52),
-           (pill(3.9, 3.9, 32), 0.52), (pill(3.8, 3.8, 32), 0.58)],
-          ["frame", "frame_polish", "frame", "frame_polish"], "frame_polish")
-    # The Magic Key: a slot, and the red key that slides in it, which is a node of its own.
+          [(pill(5.5, 5.5, 48), -0.35), (pill(5.46, 5.46, 48), 0.34), (pill(5.3, 5.3, 48), 0.46), (pill(5.0, 5.0, 48), 0.52)],
+          ["power", "power_polish", "power_polish"], None)
+    spun("power_turned", "right", by(84.4), [(2.5, 0.52, 0.0), (1.16, 0.52, 0.0)])
+    spun("power_polish", "right", by(84.4), [(1.16, 0.52, -0.3), (1.08, 0.46, -0.6)])
+    dish = [1.08 * (1 - k / 7) for k in range(7)] + [0.001]
+    spun("power", "right", by(84.4), [(r, 0.18 + 0.28 * (r / 1.08) ** 2, -math.sin(math.atan(0.56 * r / 1.08 ** 2))) for r in dish])
+    # The Magic Key: a slot, and the red key that slides in it, which is a node of its own. Ribs
+    # slant across the key from edge to edge, with darker grooves between them.
     pocket("right", KEY_SLOT, 0.0,
-           [(pill(9.9, 3.1, 32), 0.0), (pill(9.66, 2.86, 32), -0.2), (pill(9.56, 2.76, 32), -1.0)],
-           ["frame_polish", "vent"], "vent")
+           [(pill(10.2, 3.0, 32), 0.0), (pill(10.04, 2.84, 32), -0.1), (pill(10.0, 2.8, 32), -0.7)],
+           ["frame_polish", "vent"], "frame")
     rest = NODES["magic_key"][1]
+    long, wide = 8.55, 2.5
     stack("right", rest, 0.0,
-          [(pill(5.6, 2.3, 32), -1.0), (pill(5.54, 2.24, 32), 0.3), (pill(5.2, 1.9, 32), 0.48)],
-          ["slider", "slider"], "slider", node="magic_key")
+          [(pill(long, wide, 32), -0.7), (pill(long, wide, 32), 0.12), (pill(long - 0.16, wide - 0.16, 32), 0.2)],
+          ["slider", "slider"], "slider_low", node="magic_key")
     for k in range(-2, 3):
-        stack("right", rest + k * 0.85, 0.0, [(bar(0.36, 1.5), 0.48), (bar(0.24, 1.38), 0.62)],
-              ["slider"], "slider", node="magic_key", sharp=True)
+        stack("right", rest, 0.0,
+              [(rib(long - 0.04 - 2 * cut, wide - 0.04 - 2 * cut, k * 1.86, half, math.radians(54)), height)
+               for cut, half, height in ((0.0, 0.52, 0.12), (0.03, 0.46, 0.38), (0.12, 0.36, 0.5), (0.24, 0.2, 0.55))],
+              ["slider"] * 3, "slider", node="magic_key", sharp=True)
     drilled("right", by(131.0), 0.0, 0.8)
     for side, marks in (("right", (27.0, 112.0)), ("left", (19.0, 53.5))):
         for y in marks:
@@ -902,6 +1614,9 @@ def build():
     build_emblem()
     build_logo()
     build_print()
+    build_window(contour)
+    build_clear()
+    build_saga()
     build_front(contour)
     build_sides()
     build_walls()
@@ -958,7 +1673,17 @@ def write_glb(path):
         })
 
     node_names = [name for name in NODES if name in meshes]
+    def finish(look):
+        """A finish as the app reads it: colours by material, and places in the model's own terms."""
+        paint = {}
+        for name, (base, metal, rough, *kind) in look["paint"].items():
+            paint[name] = {"base": list(base) + [MATERIALS[name]["base"][3]], "metal": metal, "rough": rough,
+                           "kind": kind[0] if kind else MATERIALS[name]["kind"]}
+        focus = {name: [bx(at[0]), by(at[1])] if at else None for name, at in look.get("focus", {}).items()}
+        return {"id": look["id"], "show": look["show"], "paint": paint, "focus": focus}
+
     gltf = {
+        "extras": {"finishes": [finish(look) for look in FINISHES], "holes": [[x, y, r] for (x, y), r in HOLES]},
         "asset": {"version": "2.0", "generator": "Redmagic Tools make_phone_model.py"},
         "scene": 0,
         "scenes": [{"nodes": [0]}],
@@ -972,7 +1697,7 @@ def write_glb(path):
             "pbrMetallicRoughness": {"baseColorFactor": list(m["base"]), "metallicFactor": m["metal"], "roughnessFactor": m["rough"]},
             "alphaMode": "BLEND" if m["blend"] else "OPAQUE",
             "doubleSided": True,
-            "extras": {"kind": m["kind"]},
+            "extras": dict({"kind": m["kind"]}, **({"only": m["only"]} if m["only"] else {})),
         } for name, m in MATERIALS.items()],
         "accessors": accessors,
         "bufferViews": views,

@@ -7,6 +7,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import com.elitedarkkaiser.redmagic.ui.GameTriggerUi
 import org.junit.Assert.*
 import org.junit.Before
@@ -63,6 +68,16 @@ class TriggerScreensSmokeTest {
         return out
     }
 
+    /** Everything on the Compose parts of [root] that can be pressed now. */
+    private fun pressables(root: View): List<SemanticsNode> {
+        fun walk(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap(::walk)
+        fun views(view: View): List<View> = listOf(view) +
+            if (view is ViewGroup) (0 until view.childCount).flatMap { views(view.getChildAt(it)) } else emptyList()
+        return views(root).filterIsInstance<RootForTest>()
+            .flatMap { walk(it.semanticsOwner.unmergedRootSemanticsNode) }
+            .filter { SemanticsActions.OnClick in it.config && SemanticsProperties.Disabled !in it.config }
+    }
+
     private fun find(root: View, label: String): View? {
         if (root is TextView && root.text.toString() == label) return root
         if (root is ViewGroup) for (i in 0 until root.childCount) find(root.getChildAt(i), label)?.let { return it }
@@ -76,18 +91,30 @@ class TriggerScreensSmokeTest {
             if (display == landscapeDisplay) draft.attachDisplay(display, 18)
             val menu = TriggerEditorMenu(themed(), draft, display, TriggerEditorMenu.State(),
                 updated = {}, orientationChanged = {}, save = {}, cancel = {})
+            // Compose finds what it needs in the window, as it does in the editor's own.
+            val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get()
+            activity.setContentView(menu.view)
+            val looper = shadowOf(android.os.Looper.getMainLooper())
+            looper.idle()
             for (tab in listOf(TriggerEditorMenu.TAB_PLACE, TriggerEditorMenu.TAB_TRIGGERS,
-                TriggerEditorMenu.TAB_LAYOUTS, TriggerEditorMenu.TAB_OPTIONS)) {
+                TriggerEditorMenu.TAB_LAYOUTS, TriggerEditorMenu.TAB_OPTIONS, TriggerEditorMenu.TAB_CROSSHAIR)) {
                 menu.state.tab = tab
                 menu.render()
-                // Press each control once; the panel re-renders after most of them.
+                looper.idle()
+                assertTrue("something to press on $tab", pressables(menu.view).size > 2)
+                // Press each control once; what there is to press changes with most of them.
                 var index = 0
                 while (index < 40) {
                     val views = clickables(menu.view)
-                    if (index >= views.size) break
+                    val nodes = pressables(menu.view)
+                    if (index >= views.size + nodes.size) break
+                    if (index < nodes.size) nodes[index].config[SemanticsActions.OnClick].action?.invoke()
+                    else views[index - nodes.size].performClick()
+                    looper.idle()
                     menu.state.tab = tab
-                    views[index].performClick()
-                    draw(menu.view, 1000)
+                    menu.state.collapsed = false
+                    menu.render()
+                    looper.idle()
                     index++
                 }
                 menu.select(false)
@@ -96,7 +123,10 @@ class TriggerScreensSmokeTest {
             }
             menu.state.collapsed = true
             menu.render()
+            looper.idle()
             draw(menu.view, 1000)
+            activity.finish()
+            looper.idle()
         }
     }
 
@@ -126,13 +156,10 @@ class TriggerScreensSmokeTest {
             switches(activity.window.decorView).forEach { it.toggle(); looper.idle() }
             draw(activity.window.decorView)
         }
-        listOf("Left trigger (L)", "Right trigger (R)", "Layout in use").forEach { label ->
-            val view = find(activity.window.decorView, label)
-            assertNotNull(label, view)
-            var target: View = view!!
-            while (!target.isClickable && target.parent is View) target = target.parent as View
-            target.performClick()
-            looper.idle()
+        val names = pressables(activity.window.decorView)
+            .flatMap { it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+        listOf("Left trigger", "Right trigger", "Landscape", "Portrait", "Copy this layout").forEach {
+            assertTrue("$it in $names", it in names)
         }
         activity.finish()
         looper.idle()
@@ -157,6 +184,14 @@ class TriggerScreensSmokeTest {
                     val view = views[index++]
                     if (skip.any { find(view, it) != null }) continue
                     view.performClick()
+                    settle()
+                    draw(activity.window.decorView)
+                }
+                index = 0
+                while (index < 60) {
+                    val nodes = pressables(activity.window.decorView)
+                    if (index >= nodes.size) break
+                    nodes[index++].config[SemanticsActions.OnClick].action?.invoke()
                     settle()
                     draw(activity.window.decorView)
                 }

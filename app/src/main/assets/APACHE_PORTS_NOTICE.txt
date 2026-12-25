@@ -1,0 +1,11 @@
+Code adapted for Redmagic Tools from two projects under the Apache License 2.0
+
+NubiaToolkit
+Source: https://github.com/khanhnguyen9872/NubiaToolkit
+By khanhnguyen9872. The GameAssist tweaks are ported from it. They were changed to use plain reflection, to look for renamed methods, and to follow this app's switches.
+
+AxManager
+Source: https://github.com/fahrez182/AxManager
+Copyright 2025-2026 FahrezRB. The docked navigation bar is ported from it, with its look and movement changed.
+
+The Apache License 2.0 is included in NUBIA_PARTS_LICENSE.txt.

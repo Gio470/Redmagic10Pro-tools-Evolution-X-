@@ -578,13 +578,15 @@ internal object AboutPage {
             Icons.TRIGGERS, "https://github.com/austineyoung2000/Redmagic-11-Toolbox"),
         Credit("NubiaParts", "devnotcc", "Performance, ambient display, charging and cooling policies",
             Icons.PERF, "https://github.com/devnotcc/android_device_nubia_nx789j/tree/bka/NubiaParts"),
+        Credit("FixRedMagicWindow", "Gio470", "Floating window hooks",
+            Icons.WINDOW, "https://github.com/Gio470/FixRedMagicWindow"),
         Credit("TaskManager", "RohitKushvaha01", "Processor and memory readings",
             Icons.PROCESSES, "https://github.com/RohitKushvaha01/TaskManager"),
         Credit("essentials", "sameerasw", "Edge blur and the floating back bar",
             Icons.BLUR, "https://github.com/sameerasw/essentials"),
         Credit("YukiSU", "Rouyashiki", "Motion intensity presets",
             Icons.MOTION, "https://github.com/Rouyashiki/YukiSU"),
-        Credit("NubiaToolkit", "khanhnguyen9872", "Hardware node reference",
+        Credit("NubiaToolkit", "khanhnguyen9872", "Hardware node reference and GameAssist tweaks",
             Icons.HARDWARE, "https://github.com/khanhnguyen9872/NubiaToolkit"),
         Credit("Morphe Manager", "MorpheApp", "Background animations and card drawer",
             Icons.BACKGROUND, "https://github.com/MorpheApp/morphe-manager"),
@@ -592,8 +594,14 @@ internal object AboutPage {
             Icons.LAYOUTS, "https://github.com/alesimula/Murine-launcher"),
         Credit("NPatch", "7723mod, Gio470", "Glass bottom bar",
             Icons.GLASS, "https://github.com/7723mod/NPatch"),
+        Credit("Backdrop", "Kyant0", "Glass drawing (Apache-2.0)",
+            Icons.GLASS, "https://github.com/Kyant0/AndroidLiquidGlass"),
+        Credit("MaterialGlass", "Rikin Marfatia", "Melting glass buttons and menus (MIT)",
+            Icons.GLASS, "https://github.com/Rahkeen/MaterialGlass"),
         Credit("ReSukiSU", "ReSukiSU", "Key point slider and card style (GPL-3.0)",
             Icons.CONFIGURE, "https://github.com/ReSukiSU/ReSukiSU"),
+        Credit("AxManager", "fahrez182", "Docked navigation bar (Apache-2.0)",
+            Icons.LAYOUTS, "https://github.com/fahrez182/AxManager"),
         Credit("Iconify", "Mahmud0808", "Model for Settings and the setup guide",
             Icons.APP_LIST, "https://github.com/Mahmud0808/Iconify"),
         Credit("WallMan", "Colorata", "Idea for the tilting icon",
@@ -619,7 +627,7 @@ internal object AboutPage {
         page.addView(m3.row(title = "Package", supporting = activity.packageName, glyph = Icons.APP_LIST))
         page.addView(m3.row(
             title = "Built for",
-            supporting = "RedMagic 10 Pro (NX789J) on Evolution X",
+            supporting = "RedMagic 10 Pro (NX789J) on Evolution X and RedMagic OS",
             glyph = Icons.HARDWARE
         ))
         page.addView(m3.row(title = "This phone", supporting = phone, glyph = Icons.SOFTWARE))
@@ -648,6 +656,26 @@ internal object AboutPage {
             }
         ))
         page.addView(m3.row(
+            title = "NubiaToolkit and AxManager",
+            supporting = "Apache License 2.0",
+            glyph = Icons.DISCLAIMER,
+            onClick = {
+                showText(
+                    activity, "NubiaToolkit and AxManager",
+                    read(activity, "APACHE_PORTS_NOTICE.txt"),
+                    reflow(read(activity, "NUBIA_PARTS_LICENSE.txt"))
+                )
+            }
+        ))
+        page.addView(m3.row(
+            title = "MaterialGlass",
+            supporting = "MIT License",
+            glyph = Icons.DISCLAIMER,
+            onClick = {
+                showText(activity, "MaterialGlass", reflow(read(activity, "MATERIAL_GLASS_LICENSE.txt")))
+            }
+        ))
+        page.addView(m3.row(
             title = "Font Awesome Free",
             supporting = "Icons CC BY 4.0, font SIL OFL 1.1",
             glyph = Icons.DISCLAIMER,
@@ -671,7 +699,7 @@ internal object AboutPage {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         addView(TextView(activity).apply {
-            text = "Root hardware and system control for the RedMagic 10 Pro on Evolution X."
+            text = "Root hardware and system control for the RedMagic 10 Pro on Evolution X and RedMagic OS."
             m3.styleText(this, M3.Type.bodyMedium, m3.onSurfaceVariant)
             gravity = Gravity.CENTER
             setPadding(m3.dp(M3.Space.lg), m3.dp(M3.Space.xxs), m3.dp(M3.Space.lg), m3.dp(M3.Space.xs))
@@ -713,7 +741,7 @@ internal object AboutPage {
         val m3 = M3(activity)
         val content = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            addView(M3Dialog.header(activity, title, glyph = Icons.DISCLAIMER))
+            addView(M3Dialog.header(activity, title))
             addView(TextView(activity).apply {
                 this.text = text
                 m3.styleText(this, M3.Type.bodySmall, m3.onSurfaceVariant)

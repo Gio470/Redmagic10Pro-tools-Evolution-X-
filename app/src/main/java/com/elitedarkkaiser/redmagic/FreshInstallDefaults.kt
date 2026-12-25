@@ -34,6 +34,9 @@ internal object FreshInstallDefaults {
         context: Context,
         actions: Map<String, () -> Boolean> = deviceActions(context)
     ) {
+        // The stock system uses these itself. They stay as its owner has them set until they are
+        // first changed in this app.
+        if (DeviceCompatibility.isRedMagicOs(context)) keepUserChoice(context, "fan", "triggers", "magic_key")
         val p = prefs(context)
         val pending = p.getStringSet(PENDING, emptySet()).orEmpty().toSet()
         for (key in pending) {

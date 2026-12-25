@@ -13,6 +13,9 @@ import java.util.concurrent.Executors
  */
 object GameTrigger {
     private const val TAG = "RedmagicGameTrigger"
+    private const val RETRY_MS = 500L
+    private const val MAX_LOSSES = 3
+    private const val LOSS_FORGOTTEN_MS = 30_000L
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "game-trigger").apply { isDaemon = true } }
     @Volatile private var foreground: String? = null
     @Volatile private var owned = false
@@ -21,13 +24,16 @@ object GameTrigger {
         private set
     @Volatile private var lastApply = "No mapping has been attempted"
     @Volatile private var foregroundSource = "Not detected"
+    private val main = Handler(Looper.getMainLooper())
+
+    /** How often in a row the mapping has been lost and set again, and when last. Main thread. */
+    private var losses = 0
+    private var lostAt = 0L
 
     private data class Target(val profile: NativeTgkProfile, val orientation: NativeTgkOrientation,
         val width: Int, val height: Int, val rotation: Int)
     private val queue = LatestMappingQueue<Target>(worker, ::apply, ::disableOwned)
 
-    /** The touch engine, for the mapping page's status. Known once the helper has started. */
-    fun engine(): String = RootTouchInjector.mode?.let { "Root touch · $it" } ?: "Root touch"
     fun ownsTriggers(): Boolean = queue.requested() || owned
     fun currentForeground(): String? = foreground
 
@@ -35,7 +41,7 @@ object GameTrigger {
         return TriggerDisplay.read(context).orientation
     }
 
-    fun onForeground(context: Context, packageName: String, source: String = "Accessibility") {
+    fun onForeground(context: Context, packageName: String, source: String) {
         this.context = context.applicationContext
         foreground = packageName
         foregroundSource = source
@@ -51,6 +57,7 @@ object GameTrigger {
             it.hasCompleteMapping(orientation) && !TriggerEditorService.isEditing(it.packageName) }
             ?.let { Target(it, orientation, display.width, display.height, display.rotation) }
         if (target == null) {
+            losses = 0
             lastMessage = when {
                 TriggerEditorService.isEditing(packageName.orEmpty()) -> "Placing ${orientation.name.lowercase()} targets"
                 !NativeTgkStorage.enabled(context) -> "Game trigger mapping is switched off"
@@ -105,6 +112,26 @@ object GameTrigger {
         queue.submit(null, force = true)
     }
 
+    /** Not at once on the main thread: the helper may be starting, which can take seconds. */
+    fun shutdownHelper() = worker.execute { if (!queue.requested()) RootTouchInjector.shutdown() }
+
+    /** The touch helper has ended or failed in the middle of a game: set the mapping again. */
+    private fun lost() {
+        main.post {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lostAt > LOSS_FORGOTTEN_MS) losses = 0
+            lostAt = now
+            losses++
+            main.postDelayed({
+                val app = context
+                if (app == null || !queue.requested()) return@postDelayed
+                if (losses <= MAX_LOSSES) request(app, foreground, force = true)
+                // Gives the triggers and the screen back to Android.
+                else worker.execute { RootTouchInjector.off() }
+            }, RETRY_MS)
+        }
+    }
+
     private fun apply(target: Target, current: () -> Boolean) {
         val app = context ?: return
         runCatching {
@@ -115,6 +142,7 @@ object GameTrigger {
             check(com.elitedarkkaiser.redmagic.HardwareController.enableTriggers()) { "Couldn't enable the shoulder triggers" }
             val profile = target.profile
             val mapping = profile.mappingFor(target.orientation) ?: return
+            RootTouchInjector.onLost = ::lost
             RootTouchInjector.onPress = {
                 Thread {
                     val strength = com.elitedarkkaiser.redmagic.HapticStrength.get(app)
@@ -134,7 +162,7 @@ object GameTrigger {
                 Log.i(TAG, "Applied ${target.orientation} mapping for ${profile.packageName}")
             } else if (!result.success) {
                 disableOwned()
-                if (current()) Handler(Looper.getMainLooper()).post {
+                if (current()) main.post {
                     android.widget.Toast.makeText(app, "Couldn't apply trigger mapping: ${result.message}",
                         android.widget.Toast.LENGTH_LONG).show()
                 }
@@ -154,7 +182,9 @@ object GameTrigger {
         runCatching {
             owned = false
             app.getSharedPreferences("native_tgk_profiles", Context.MODE_PRIVATE).edit().putBoolean("runtime_owned", false).commit()
-            if (!com.elitedarkkaiser.redmagic.readTriggerPrefsSnapshot(app).triggerEnabled) {
+            // Left on for the quick actions, and for the stock system, which has them on regardless.
+            if (!com.elitedarkkaiser.redmagic.TriggerRootService.active &&
+                !com.elitedarkkaiser.redmagic.HardwareController.onRedMagicOs) {
                 com.elitedarkkaiser.redmagic.HardwareController.disableTriggers()
             }
         }.onFailure { Log.e(TAG, "Mapping cleanup failed", it) }

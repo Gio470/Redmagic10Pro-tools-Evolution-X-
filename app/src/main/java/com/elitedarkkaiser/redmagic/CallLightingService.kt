@@ -11,6 +11,16 @@ import com.elitedarkkaiser.redmagic.state.LedState
 @Suppress("DEPRECATION")
 class CallLightingService : Service() {
 
+    companion object {
+        @Volatile var running = false
+            private set
+
+        /** Up with its notification, which is what lets it stay. */
+        @Volatile var noticed = false
+            private set
+    }
+
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private var telephonyManager: TelephonyManager? = null
     private var lastState: Int = TelephonyManager.CALL_STATE_IDLE
 
@@ -25,6 +35,9 @@ class CallLightingService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
+        // Brought up by a call, it may be refused. It then does without for as long as it is let.
+        noticed = AppNotice.hold(this, stopIfRefused = false)
         telephonyManager = getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
 
         // Guarded, and never allowed to throw. listen() needs the runtime READ_PHONE_STATE grant,
@@ -41,7 +54,7 @@ class CallLightingService : Service() {
         // watches nothing until the user switches call lighting on and is asked properly.
         Thread {
             if (CallLightingPermission.grantWithRoot(this)) {
-                android.os.Handler(android.os.Looper.getMainLooper()).post { startListening() }
+                handler.post { startListening() }
             } else {
                 android.util.Log.w("RedmagicCallLighting", "no READ_PHONE_STATE; not watching calls")
             }
@@ -60,14 +73,24 @@ class CallLightingService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!noticed) noticed = AppNotice.hold(this, stopIfRefused = false)
         handleCallState(lastState)
-        return START_STICKY
+        if (CallLightingState.isEnabled(this)) return START_STICKY
+        AppNotice.end(this)
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        // Without its notice Android may end this in the middle of a call, and may not let it back
+        // in time for the end of it: the fan and the lights are given back now.
+        if (!noticed) endCall()
+        running = false
+        noticed = false
         if (listening) {
             runCatching { telephonyManager?.listen(phoneListener, PhoneStateListener.LISTEN_NONE) }
         }
+        AppNotice.released(this)
         super.onDestroy()
     }
 
@@ -75,79 +98,52 @@ class CallLightingService : Service() {
 
     private fun handleCallState(state: Int) {
         lastState = state
-        if (LedPreview.isActive) return
-
-        if (!CallLightingState.isEnabled(this)) {
-            CallLightingState.setActive(this, false)
+        if (state == TelephonyManager.CALL_STATE_IDLE || !CallLightingState.isEnabled(this)) {
+            endCall()
             return
         }
-
-        if (!LedOwnership.canCallApply(this)) {
-            CallLightingState.setActive(this, false)
-            return
+        CallLightingState.setActive(this, true)
+        // Charging, or an open page, keeps the lights. The fan is paused all the same.
+        if (LedOwnership.canCallApply(this)) {
+            if (state == TelephonyManager.CALL_STATE_RINGING) applyIncomingProfile() else applyConnectedProfile()
         }
-
-        when (state) {
-            TelephonyManager.CALL_STATE_RINGING -> {
-                beginCallOwnership()
-                applyIncomingProfile()
-                enforceFanPauseIfNeeded()
-            }
-            TelephonyManager.CALL_STATE_OFFHOOK -> {
-                beginCallOwnership()
-                applyConnectedProfile()
-                enforceFanPauseIfNeeded()
-            }
-            TelephonyManager.CALL_STATE_IDLE -> {
-                if (CallLightingState.isActive(this)) {
-                    CallLightingState.setActive(this, false)
-                    restorePausedFanIfNeeded()
-                    restorePreviousLedOwner()
-                }
-            }
-        }
+        if (CallLightingState.shouldPauseFanDuringCalls(this)) pauseFan() else giveFanBack()
     }
 
-    private fun beginCallOwnership() {
-        val wasAlreadyActive = CallLightingState.isActive(this)
+    private fun endCall() {
+        if (!CallLightingState.isActive(this)) return
+        val hadLights = LedOwnership.canCallApply(this)
+        giveFanBack()
+        CallLightingState.setActive(this, false)
+        // A game that is still going sets its fan level and its lights again.
+        GameModeActions.refresh(this)
+        if (hadLights) restorePreviousLedOwner()
+    }
 
-        if (!wasAlreadyActive && CallLightingState.shouldPauseFanDuringCalls(this)) {
+    private fun pauseFan() {
+        if (!CallLightingState.fanPaused(this)) {
             CallLightingState.savePreCallFanState(
                 context = this,
                 enabled = HardwareController.isFanEnabled(),
                 level = HardwareController.readFanLevel() ?: 0
             )
-            HardwareServiceActions.stopAutoFan(this)
-            HardwareController.setFanLevel(0)
-            HardwareController.enableFan(false)
+            CallLightingState.setFanPaused(this, true)
         }
-
-        CallLightingState.setActive(this, true)
+        stopFan()
+        // Once more, for anything that was setting the fan just as the call came in.
+        handler.postDelayed({ if (CallLightingState.fanPaused(this)) stopFan() }, 750L)
     }
 
-    private fun restorePausedFanIfNeeded() {
-        if (CallLightingState.shouldPauseFanDuringCalls(this)) {
-            CallLightingState.restorePreCallFanState(this)
-            if (isAutoFanEnabledStorage(this)) {
-                HardwareServiceActions.startAutoFan(this)
-            }
-        }
+    private fun stopFan() {
+        HardwareController.setFanLevel(0)
+        HardwareController.enableFan(false)
     }
 
-    private fun enforceFanPauseIfNeeded() {
-        if (CallLightingState.shouldPauseFanDuringCalls(this)) {
-            HardwareServiceActions.stopAutoFan(this)
-            HardwareController.setFanLevel(0)
-            HardwareController.enableFan(false)
-
-            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                if (CallLightingState.isActive(this) && CallLightingState.shouldPauseFanDuringCalls(this)) {
-                    HardwareServiceActions.stopAutoFan(this)
-                    HardwareController.setFanLevel(0)
-                    HardwareController.enableFan(false)
-                }
-            }, 750L)
-        }
+    private fun giveFanBack() {
+        if (!CallLightingState.fanPaused(this)) return
+        CallLightingState.setFanPaused(this, false)
+        CallLightingState.restorePreCallFanState(this)
+        if (isAutoFanEnabledStorage(this)) HardwareServiceActions.resumeAutoFan(this)
     }
 
     private fun applyIncomingProfile() {
@@ -157,7 +153,6 @@ class CallLightingService : Service() {
                 CallLightingState.INCOMING_FAN_ENABLED_KEY,
                 CallLightingState.INCOMING_FAN_EFFECT_KEY,
                 CallLightingState.INCOMING_FAN_COLOR_KEY,
-                false,
                 "flashing",
                 5
             ),
@@ -166,7 +161,6 @@ class CallLightingService : Service() {
                 CallLightingState.INCOMING_LOGO_ENABLED_KEY,
                 CallLightingState.INCOMING_LOGO_EFFECT_KEY,
                 CallLightingState.INCOMING_LOGO_COLOR_KEY,
-                false,
                 "flashing",
                 1
             ),
@@ -175,7 +169,6 @@ class CallLightingService : Service() {
                 CallLightingState.INCOMING_SHOULDER_ENABLED_KEY,
                 CallLightingState.INCOMING_SHOULDER_EFFECT_KEY,
                 CallLightingState.INCOMING_SHOULDER_COLOR_KEY,
-                false,
                 "flashing",
                 8
             )
@@ -189,7 +182,6 @@ class CallLightingService : Service() {
                 CallLightingState.CONNECTED_FAN_ENABLED_KEY,
                 CallLightingState.CONNECTED_FAN_EFFECT_KEY,
                 CallLightingState.CONNECTED_FAN_COLOR_KEY,
-                false,
                 "steady",
                 5
             ),
@@ -198,7 +190,6 @@ class CallLightingService : Service() {
                 CallLightingState.CONNECTED_LOGO_ENABLED_KEY,
                 CallLightingState.CONNECTED_LOGO_EFFECT_KEY,
                 CallLightingState.CONNECTED_LOGO_COLOR_KEY,
-                false,
                 "steady",
                 1
             ),
@@ -207,7 +198,6 @@ class CallLightingService : Service() {
                 CallLightingState.CONNECTED_SHOULDER_ENABLED_KEY,
                 CallLightingState.CONNECTED_SHOULDER_EFFECT_KEY,
                 CallLightingState.CONNECTED_SHOULDER_COLOR_KEY,
-                false,
                 "steady",
                 8
             )
@@ -215,27 +205,9 @@ class CallLightingService : Service() {
     }
 
     private fun applyProfile(fan: LedState, logo: LedState, shoulder: LedState) {
-        if (fan.enabled) {
-            if (fan.effect.startsWith("preset:")) {
-                HardwareController.setFanLedStockPreset(fan.effect.removePrefix("preset:"))
-            } else {
-                HardwareController.setFanLedEffect(fan.effect, fan.color)
-            }
-        } else {
-            HardwareController.setFanLedEnabled(false)
-        }
-
-        if (logo.enabled) {
-            HardwareController.setLogoLedEffect(logo.effect, logo.color)
-        } else {
-            HardwareController.setLogoLedEnabled(false)
-        }
-
-        if (shoulder.enabled) {
-            HardwareController.setShoulderLedEffect(shoulder.effect, shoulder.color)
-        } else {
-            HardwareController.setShoulderLedEnabled(false)
-        }
+        LedPreview.apply(LiveLedPreview.Zone.FAN, fan)
+        LedPreview.apply(LiveLedPreview.Zone.LOGO, logo)
+        LedPreview.apply(LiveLedPreview.Zone.SHOULDER, shoulder)
     }
 
     private fun restorePreviousLedOwner() {
@@ -245,8 +217,7 @@ class CallLightingService : Service() {
             return
         }
 
-        GameModeActions.startServiceSilentlyIfPermitted(this)
-        HardwareServiceActions.startFanLed(this)
+        HardwareServiceActions.restoreNormalLights(this)
     }
 }
 

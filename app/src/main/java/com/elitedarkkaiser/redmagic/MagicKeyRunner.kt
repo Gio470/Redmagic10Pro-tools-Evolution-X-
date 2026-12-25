@@ -22,7 +22,12 @@ internal class MagicKeyRunner(private val context: Context) : AutoCloseable {
     init { runCatching { cameras.registerTorchCallback(torchCallback, Handler(Looper.getMainLooper())) } }
 
     fun change(mode: MagicKeyMode, on: Boolean, app: String?) {
-        if (!on) { release(); return }
+        if (!on) {
+            // Vibrating since before the app was last ended, which is not to outlast the slider.
+            if (previousRinger == null) previousRinger = savedRinger()
+            release()
+            return
+        }
         release()
         when (mode) {
             MagicKeyMode.DISABLED -> Unit
@@ -32,7 +37,7 @@ internal class MagicKeyRunner(private val context: Context) : AutoCloseable {
                 command("am start --user current -a android.media.action.STILL_IMAGE_CAMERA${if (locked) "_SECURE" else ""}")
             }
             MagicKeyMode.GAME_SPACE -> openFirst(listOf("io.chaldeaprjkt.gamespace", "org.lineageos.gamespace",
-                "com.evolutionx.gamespace"), "Game Space")
+                "com.evolutionx.gamespace", "cn.nubia.gamelauncher"), "Game Space")
             MagicKeyMode.RECORDER -> {
                 if (!open(listOf("org.lineageos.recorder", "com.android.soundrecorder",
                     "com.google.android.apps.recorder")))
@@ -41,7 +46,8 @@ internal class MagicKeyRunner(private val context: Context) : AutoCloseable {
             MagicKeyMode.APP -> command(MagicKeyCommands.launchPackage(
                 app ?: error("Choose an app for Magic Key")))
             MagicKeyMode.SOUND -> {
-                val before = context.getSystemService(AudioManager::class.java).ringerMode
+                val before = savedRinger() ?: context.getSystemService(AudioManager::class.java).ringerMode
+                state.edit().putInt(RuntimeState.RINGER, before).apply()
                 command(MagicKeyCommands.ringer(AudioManager.RINGER_MODE_VIBRATE))
                 previousRinger = before
             }
@@ -73,7 +79,18 @@ internal class MagicKeyRunner(private val context: Context) : AutoCloseable {
         val torch = ownedTorch.also { ownedTorch = null }
         val ringer = previousRinger.also { previousRinger = null }
         torch?.let { runCatching { cameras.setTorchMode(it.first, it.second) } }
-        ringer?.let { runCatching { command(MagicKeyCommands.ringer(it)) } }
+        ringer?.let { runCatching {
+            command(MagicKeyCommands.ringer(it))
+            state.edit().remove(RuntimeState.RINGER).apply()
+        } }
     }
-    override fun close() { release(); runCatching { cameras.unregisterTorchCallback(torchCallback) } }
+
+    private val state get() = RuntimeState.prefs(context)
+    private fun savedRinger() = state.getInt(RuntimeState.RINGER, -1).takeIf { it >= 0 }
+
+    override fun close() {
+        if (previousRinger == null) previousRinger = savedRinger()
+        release(); 
+        runCatching { cameras.unregisterTorchCallback(torchCallback) }
+    }
 }

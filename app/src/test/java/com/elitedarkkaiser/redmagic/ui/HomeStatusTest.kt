@@ -51,48 +51,56 @@ class HomeStatusTest {
         val context = context()
         val result = HomeTabUi.create(HomeTabDeps(
             scrollTabContainer = { LinearLayout(context).apply { orientation = LinearLayout.VERTICAL } },
-            openTab = {}, isRedMagic10Pro = { true }, deviceCompatModelSummary = { "NX789J" },
-            hasRootAccess = { false }, recheckDeviceCompatibility = {}
+            openFeature = {}, isRedMagic10Pro = { true }, deviceCompatModelSummary = { "NX789J" },
+            hasRootAccess = { null }, recheckDeviceCompatibility = {},
+            setLight = { _, _ -> }, setFan = { _, done -> done() }, lastFanLevel = { 3 }
         ))
-        assertFalse(result.refs.compat.isReady)
-        assertEquals(1, cards(result.view).size)
-        assertFalse(contains(result.view, result.refs.cpuUsageValue))
-        assertFalse(contains(result.view, result.refs.tempGauge))
+        val refs = result.refs
+        fun shown(target: View) = contains(result.view, target) && visible(target, result.view)
+        fun labels() = (0 until refs.phone.childCount).map { refs.phone.getChildAt(it) }
+            .count { it.isClickable && it.visibility == View.VISIBLE }
+        assertFalse(refs.compat.isReady)
+        assertFalse("nothing is known to be missing yet", shown(refs.compat))
+        assertFalse(shown(refs.cpuUsageValue))
+        assertEquals("no part is labelled", 0, labels())
 
-        // The dials are in the lead card, which is not one of the grid's own.
-        result.refs.setAvailability(true, true)
-        assertEquals(3, cards(result.view).size)
-        assertTrue(contains(result.view, result.refs.cpuUsageValue))
-        assertTrue(contains(result.view, result.refs.tempGauge))
-        assertTrue(contains(result.view, result.refs.fanGauge))
-        result.refs.cpuUsageValue.text = "42%"
-        result.refs.cpuClusters.visibility = View.VISIBLE
-        result.refs.ramValue.text = "51%"
+        refs.setAvailability(true, true)
+        refs.compat.applyStatus(true, "RedMagic 10 Pro", true)
+        assertFalse(shown(refs.compat))
+        listOf(refs.cpuUsageValue, refs.ramValue, refs.phone).forEach { assertTrue(shown(it)) }
+        assertEquals(5, labels())
+        refs.cpuUsageValue.text = "42%"
+        refs.ramValue.text = "51%"
 
-        // Repeated polls leave shells and live data alone. Revocation removes readings; restored
-        // access reuses their views, including CPU expansion, without duplicate-parent failures.
-        val existing = cards(result.view)
-        result.refs.setAvailability(true, true)
-        assertEquals(existing, cards(result.view))
-        result.refs.setAvailability(false, true)
-        assertEquals(1, cards(result.view).size)
-        assertFalse(contains(result.view, result.refs.tempGauge))
-        result.refs.setAvailability(true, false)
-        assertEquals(3, cards(result.view).size)
-        assertFalse(contains(result.view, result.refs.tempGauge))
-        result.refs.setAvailability(true, true)
-        assertEquals(3, cards(result.view).size)
-        assertTrue(contains(result.view, result.refs.tempGauge))
-        assertEquals("42%", result.refs.cpuUsageValue.text.toString())
-        assertEquals("51%", result.refs.ramValue.text.toString())
-        assertEquals(View.VISIBLE, result.refs.cpuClusters.visibility)
+        // Repeated polls leave the cards alone. Revocation removes readings and says what is wrong,
+        // which stays while it is looked at again; restored access reuses the same views.
+        refs.setAvailability(false, true)
+        refs.compat.applyStatus(true, "RedMagic 10 Pro", false)
+        assertTrue(shown(refs.compat))
+        val grid = result.view.getChildAt(0) as ViewGroup
+        val existing = (0 until grid.childCount).map { grid.getChildAt(it) }
+        assertTrue(existing.isNotEmpty())
+        refs.setAvailability(false, true)
+        refs.compat.applyStatus(true, "RedMagic 10 Pro", false)
+        assertEquals(existing, (0 until grid.childCount).map { grid.getChildAt(it) })
+        assertEquals("no part is labelled", 0, labels())
+        assertFalse(shown(refs.cpuUsageValue))
+        refs.compat.beginCheck()
+        assertTrue(shown(refs.compat))
+        refs.setAvailability(true, false)
+        assertTrue(shown(refs.cpuUsageValue))
+        assertEquals("no part is labelled", 0, labels())
+        refs.setAvailability(true, true)
+        refs.compat.applyStatus(true, "RedMagic 10 Pro", true)
+        assertFalse(shown(refs.compat))
+        assertEquals(5, labels())
+        assertEquals("42%", refs.cpuUsageValue.text.toString())
+        assertEquals("51%", refs.ramValue.text.toString())
     }
+
+    private fun visible(target: View, root: View): Boolean = target.visibility == View.VISIBLE &&
+        (target === root || (target.parent as? View)?.let { visible(it, root) } == true)
 
     private fun contains(root: View, target: View): Boolean = root === target ||
         (root is ViewGroup && (0 until root.childCount).any { contains(root.getChildAt(it), target) })
-
-    private fun cards(view: View): List<ExpressiveCard> = buildList {
-        if (view is ExpressiveCard) add(view)
-        if (view is ViewGroup) for (index in 0 until view.childCount) addAll(cards(view.getChildAt(index)))
-    }
 }

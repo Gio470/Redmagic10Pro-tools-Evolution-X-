@@ -31,7 +31,7 @@ object PerfTweaksUi {
         val gmsNote = pageNote(context, gmsStatus(context))
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(M3Dialog.header(context, "Optimization", glyph = Icons.PERF))
+            addView(M3Dialog.header(context, "Optimization"))
             addView(cleanerCard(context, m3))
             addView(m3.groupHeader("Google Play Services"))
             addView(rootSwitchRow(
@@ -328,6 +328,13 @@ object PerfTweaksUi {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
 
+    /** A change being made as root, which outlives the page it was asked for on. */
+    private class RootRun(val wanted: Boolean) {
+        var onDone: ((Boolean) -> Unit)? = null
+    }
+
+    private var rootRun: RootRun? = null
+
     /**
      * A row with a switch bound to root shell reads and writes, off the main thread. [write] says
      * whether the change was made: if not, the switch goes back and [refusedMessage] is shown.
@@ -357,27 +364,37 @@ object PerfTweaksUi {
         )
 
         lateinit var bind: (Boolean) -> Unit
+        fun follow(run: RootRun) {
+            switch.isEnabled = false
+            supportingView.text = busy(run.wanted)
+            run.onDone = { ok ->
+                switch.isEnabled = true
+                supportingView.text = supporting
+                bind(if (ok) run.wanted else !run.wanted)
+                onSettled()
+            }
+        }
         bind = { checked ->
             switch.setOnCheckedChangeListener(null)
             switch.isChecked = checked
             switch.setOnCheckedChangeListener { _, wanted ->
-                switch.isEnabled = false
-                supportingView.text = busy(wanted)
+                val run = RootRun(wanted)
+                rootRun = run
+                follow(run)
                 Thread {
                     val ok = runCatching { write(wanted) }.getOrDefault(false)
                     main.post {
-                        switch.isEnabled = true
-                        supportingView.text = supporting
-                        if (!ok) {
-                            bind(!wanted)
-                            UiToast.error(context, refusedMessage)
-                        }
-                        onSettled()
+                        rootRun = null
+                        if (!ok) UiToast.error(context, refusedMessage)
+                        run.onDone?.invoke(ok)
                     }
                 }.start()
             }
         }
-        bind(read())
+        // One still going from before the page was closed is picked up again.
+        val going = rootRun
+        bind(going?.wanted ?: read())
+        going?.let(::follow)
         return row
     }
 }

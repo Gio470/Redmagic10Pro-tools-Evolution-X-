@@ -204,9 +204,6 @@ object Palette {
             MaterialAttr.colorErrorContainer -> roles.errorContainer()
             MaterialAttr.colorOnErrorContainer -> roles.onErrorContainer()
             MaterialAttr.colorSurface -> roles.surface()
-            // surfaceBright is what the cards are tinted with while blur is on (ReSukiSU's
-            // choice); unmapped, it fell back to the theme's untinted grey, and the more solid the
-            // card transparency made the cards the greyer they looked.
             MaterialAttr.colorSurfaceBright -> roles.surfaceBright()
             MaterialAttr.colorSurfaceDim -> roles.surfaceDim()
             MaterialAttr.colorSurfaceContainerLowest -> roles.surfaceContainerLowest()

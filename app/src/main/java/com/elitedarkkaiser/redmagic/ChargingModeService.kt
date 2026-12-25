@@ -7,10 +7,17 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.IBinder
 
+/** Up while Charging is switched on: only a running service hears of the charger. */
 class ChargingModeService : Service() {
+
+    companion object {
+        @Volatile var running = false
+            private set
+    }
 
     private var lastEnabled: Boolean? = null
     private var lastCharging: Boolean? = null
+    private var listening = false
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent?) {
@@ -20,25 +27,30 @@ class ChargingModeService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
+        if (!AppNotice.hold(this)) return
         ChargingLedRecovery.repairStaleChargingOwnership(this)
 
-        val filter = IntentFilter().apply {
+        registerReceiver(receiver, IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
             addAction(Intent.ACTION_BATTERY_CHANGED)
-        }
-
-        registerReceiver(receiver, filter)
-        evaluateChargingState(force = true)
+        })
+        listening = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (!listening) return START_NOT_STICKY
         evaluateChargingState(force = true)
+        if (ChargingLedState.isEnabled(this)) return START_STICKY
+        AppNotice.end(this)
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
-        runCatching { unregisterReceiver(receiver) }
+        running = false
+        if (listening) runCatching { unregisterReceiver(receiver) }
+        AppNotice.released(this)
         super.onDestroy()
     }
 
@@ -66,11 +78,12 @@ class ChargingModeService : Service() {
 
             if (wasActive && !LedPreview.isActive) {
                 HardwareController.turnOffAllLeds()
-                GameModeActions.startServiceSilentlyIfPermitted(this)
-                HardwareServiceActions.startFanLed(this)
-                HardwareServiceActions.enqueueFanLedRestore(this, delaySeconds = 1)
+                // A call that is still going puts its own lights back.
+                if (CallLightingState.isActive(this)) HardwareServiceActions.startCallLighting(this)
+                GameModeActions.refresh(this)
+                HardwareServiceActions.restoreNormalLights(this)
+                HardwareServiceActions.enqueueFanLedRestore(this)
             }
         }
     }
 }
-

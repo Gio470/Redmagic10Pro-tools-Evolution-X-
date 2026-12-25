@@ -10,6 +10,7 @@ import androidx.annotation.IntRange
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
@@ -86,7 +88,7 @@ fun KeyPointSlider(
             width = width,
             valueRange = valueRange,
             isRtl = layoutDirection == LayoutDirection.Rtl,
-            thumbWidthPx = with(density) { 4.dp.toPx() }
+            thumbWidthPx = with(density) { (if (GlassPrefs.on) GlassThumbWidth else 4.dp).toPx() }
         )
 
         val snappedValue = rawValue.snapToNearestTick(
@@ -108,10 +110,16 @@ fun KeyPointSlider(
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // A tap or a sideways drag. A finger that is scrolling the page changes nothing.
+                    val dragged = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                    val first = dragged ?: currentEvent.changes.firstOrNull {
+                        it.id == down.id && it.changedToUp() &&
+                            (it.position - down.position).getDistance() <= viewConfiguration.touchSlop
+                    } ?: return@awaitEachGesture
                     isDragging = true
-                    var latestValue = updateValueFromPosition(down.position.x, size.width.toFloat())
+                    var latestValue = updateValueFromPosition(first.position.x, size.width.toFloat())
 
-                    horizontalDrag(down.id) { change: PointerInputChange ->
+                    if (dragged != null) horizontalDrag(dragged.id) { change: PointerInputChange ->
                         latestValue =
                             updateValueFromPosition(change.position.x, size.width.toFloat())
                         if (change.positionChange() != Offset.Zero) {
@@ -156,7 +164,16 @@ fun KeyPointSlider(
                 }
             }
     ) {
-        drawKeyPointSlider(
+        if (GlassPrefs.on) drawGlassSlider(
+            fraction = value.calcFraction(valueRange.start, valueRange.endInclusive),
+            held = if (isDragging) 1f else 0f,
+            stops = if (showKeyPoints) tickValues.map { it.calcFraction(valueRange.start, valueRange.endInclusive) }
+                else emptyList(),
+            rtl = layoutDirection == LayoutDirection.Rtl,
+            accent = colors.activeTrackColor, quiet = colors.inactiveTrackColor,
+            stop = colors.inactiveTickColor, stopFilled = colors.activeTickColor,
+            alpha = if (enabled) 1f else M3.Metrics.disabledAlpha
+        ) else drawKeyPointSlider(
             value = value,
             valueRange = valueRange,
             enabled = enabled,
@@ -422,9 +439,6 @@ class KeyPointSliderView(
     private val ticker = UiSounds.SliderTicker(context) { view }
 
     val view: android.view.View = androidx.compose.ui.platform.ComposeView(context).apply {
-        setViewCompositionStrategy(
-            androidx.compose.ui.platform.ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed
-        )
         setContent {
             val m3 = M3(context)
             val onSurface = Color(m3.onSurface)

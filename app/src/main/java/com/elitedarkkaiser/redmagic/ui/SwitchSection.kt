@@ -6,21 +6,22 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.google.android.material.materialswitch.MaterialSwitch
 
 /**
  * A section gated by a master switch: a card carrying the title and the switch, and beneath it
- * everything that switch governs, which folds away when it is off.
+ * everything that switch governs, which [setExpanded] folds away.
  */
 class SwitchSection(
     context: Context,
     m3: M3,
     /** Kept so the section can also be shown as a card that opens it (see [SectionPages]). */
     val title: String,
-    switch: View,
+    switch: MaterialSwitch,
     /** The leading icon, as [M3.row] draws one. */
-    val glyph: String? = null,
+    val glyph: String,
     /** What the switch governs, in a line, so the card answers that without being opened. */
-    val supporting: String? = null
+    val supporting: String
 ) : LinearLayout(context) {
 
     private val body = LinearLayout(context).apply {
@@ -32,8 +33,7 @@ class SwitchSection(
 
     private var animator: ValueAnimator? = null
 
-    var isExpanded: Boolean = true
-        private set
+    private var isExpanded = true
 
     /** False until the first setExpanded lands, so that one is not mistaken for a no-op. */
     private var stateApplied = false
@@ -49,27 +49,21 @@ class SwitchSection(
         addView(LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            // Iconify's master switch: a primaryContainer pill with 20dp of padding all round.
-            // Iconify drops the summary to keep the pill one line; this keeps it, so a card
-            // carrying one takes the group corner instead of the pill's full round.
-            background = m3.cardShape(
-                m3.primaryContainer, if (supporting == null) M3.Shape.full else M3.Shape.extraLarge
-            )
+            // Iconify's master switch, on primaryContainer with 20dp of padding all round. Iconify
+            // drops the summary to keep its pill one line; this keeps it, so it takes the group
+            // corner instead of the pill's full round.
+            background = m3.cardShape(m3.primaryContainer, M3.Shape.extraLarge)
             setPadding(m3.dp(20), m3.dp(20), m3.dp(20), m3.dp(20))
-            minimumHeight = m3.dp(
-                if (supporting != null) M3.Metrics.listTwoLine else M3.Metrics.listOneLine
-            )
+            minimumHeight = m3.dp(M3.Metrics.listTwoLine)
             layoutParams = LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
 
-            if (glyph != null && switch is com.google.android.material.materialswitch.MaterialSwitch) m3.tintSwitch(switch, glyph)
-            if (glyph != null) {
-                addView(m3.iconChip(glyph, strong = true),
-                    LayoutParams(m3.dp(M3.Metrics.iconBox), m3.dp(M3.Metrics.iconBox))
-                        .apply { marginEnd = m3.dp(M3.Metrics.listInset) })
-            }
+            m3.tintSwitch(switch, glyph)
+            addView(m3.iconChip(glyph, strong = true),
+                LayoutParams(m3.dp(M3.Metrics.iconBox), m3.dp(M3.Metrics.iconBox))
+                    .apply { marginEnd = m3.dp(M3.Metrics.listInset) })
 
             addView(LinearLayout(context).apply {
                 orientation = VERTICAL
@@ -77,12 +71,10 @@ class SwitchSection(
                     text = title
                     m3.styleText(this, M3.Type.titleMedium, m3.onPrimaryContainer)
                 })
-                if (supporting != null) {
-                    addView(TextView(context).apply {
-                        text = supporting
-                        m3.styleText(this, M3.Type.bodyMedium, m3.secondaryText(m3.onPrimaryContainer))
-                    })
-                }
+                addView(TextView(context).apply {
+                    text = supporting
+                    m3.styleText(this, M3.Type.bodyMedium, m3.secondaryText(m3.onPrimaryContainer))
+                })
             }, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
             addView(switch, LayoutParams(
@@ -108,41 +100,36 @@ class SwitchSection(
     }
 
     /**
-     * Folds the body open or shut.
-     *
-     * [animate] is false for the initial state, where there is nothing to animate from and a fold
-     * on first draw would read as the screen twitching as it opens.
+     * Folds the body open or shut. The first time it is not animated: there is nothing to animate
+     * from, and a fold on first draw would read as the screen twitching as it opens.
      */
-    fun setExpanded(expanded: Boolean, animate: Boolean = true) {
-        // Genuinely nothing to do, and that has to mean nothing -- not "re-apply the same state".
-        // The status refresh drives this on every pass, and applyImmediately requests a layout, so
-        // re-applying made the Cooling tab relayout itself on a timer for no reason.
-        if (stateApplied && isExpanded == expanded && animator == null) return
+    fun setExpanded(open: Boolean) {
+        // Nothing to do: re-applying the same state would only request another layout.
+        if (stateApplied && isExpanded == open && animator == null) return
 
         if (!stateApplied) {
             stateApplied = true
-            isExpanded = expanded
-            applyImmediately(expanded)
+            isExpanded = open
+            applyImmediately(open)
             return
         }
-        isExpanded = expanded
+        isExpanded = open
         animator?.cancel()
 
-        // Only animate while attached to a window. Off-screen -- which a section reached by a
-        // card's mirror writing its switch is (the page it lives on is built but not attached) --
-        // there is nothing to animate, and measuring the body to animate toward would measure a
-        // ComposeView inside it with no window to compose in, which throws "Cannot locate
-        // windowRecomposer". applyImmediately never measures; it sets WRAP_CONTENT and requests a
-        // layout, so the body measures correctly when the page is next shown and actually attached.
-        if (!animate || !isAttachedToWindow) {
-            applyImmediately(expanded)
+        // Only animate while attached to a window. Off-screen there is nothing to animate, and
+        // measuring the body to animate toward would measure a ComposeView inside it with no window
+        // to compose in, which throws "Cannot locate windowRecomposer". applyImmediately never
+        // measures; it sets WRAP_CONTENT and requests a layout, so the body measures correctly when
+        // the page is next shown and actually attached.
+        if (!isAttachedToWindow) {
+            applyImmediately(open)
             return
         }
 
         val start = body.height.takeIf { it > 0 && body.visibility == VISIBLE } ?: 0
-        val target = if (expanded) measureBodyHeight() else 0
+        val target = if (open) measureBodyHeight() else 0
         if (start == target) {
-            applyImmediately(expanded)
+            applyImmediately(open)
             return
         }
 
@@ -150,8 +137,8 @@ class SwitchSection(
         animator = ValueAnimator.ofInt(start, target).apply {
             // The skill's pairing: what opens is entering (emphasized decelerate, medium4), what
             // folds away is leaving (emphasized accelerate, short4).
-            duration = if (expanded) M3.Motion.medium4 else M3.Motion.short4
-            interpolator = if (expanded) M3.Motion.emphasizedDecelerate else M3.Motion.emphasizedAccelerate
+            duration = if (open) M3.Motion.medium4 else M3.Motion.short4
+            interpolator = if (open) M3.Motion.emphasizedDecelerate else M3.Motion.emphasizedAccelerate
             addUpdateListener { animation ->
                 val value = animation.animatedValue as Int
                 body.layoutParams = body.layoutParams.apply { height = value }
@@ -168,7 +155,7 @@ class SwitchSection(
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
                     animator = null
-                    applyImmediately(expanded)
+                    applyImmediately(open)
                 }
             })
             start()

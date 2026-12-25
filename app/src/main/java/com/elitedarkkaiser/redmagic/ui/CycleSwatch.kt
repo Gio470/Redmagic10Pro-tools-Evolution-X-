@@ -71,7 +71,11 @@ class CycleSwatch(context: Context) : View(context) {
             RectF(bounds.left, midY, midX, bounds.bottom),
             RectF(midX, midY, bounds.right, bounds.bottom),
         )
-        cells.forEachIndexed { index, cell ->
+        // One colour is one circle: quarters of it would show where they meet.
+        if (quarters.distinct().size == 1) {
+            fillPaint.color = quarters[0]
+            canvas.drawOval(bounds, fillPaint)
+        } else cells.forEachIndexed { index, cell ->
             fillPaint.color = quarters[index % quarters.size]
             canvas.drawRect(cell, fillPaint)
         }

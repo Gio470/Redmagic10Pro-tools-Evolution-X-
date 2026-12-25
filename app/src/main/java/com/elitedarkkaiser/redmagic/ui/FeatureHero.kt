@@ -58,7 +58,7 @@ internal class FeatureHero(context: Context, glyph: String, shape: CardShape) : 
         if (chips.childCount != shown.size) {
             chips.removeAllViews()
             shown.forEach { _ ->
-                chips.addView(CardExtras.chip(context, "", background = m3.surfaceContainerHighest),
+                chips.addView(CardExtras.chip(context, ""),
                     LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                         if (chips.childCount > 0) marginStart = m3.dp(6)
                     })

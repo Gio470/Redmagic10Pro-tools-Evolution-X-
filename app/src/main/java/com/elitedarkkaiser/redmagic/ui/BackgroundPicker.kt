@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -67,12 +66,7 @@ class BackgroundPicker(
 ) {
     private val selectedState = mutableStateOf(selected)
 
-    var value: BackgroundType
-        get() = selectedState.value
-        set(v) { selectedState.value = v }
-
     val view: View = ComposeView(context).apply {
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         setContent {
             val m3 = M3(context)
             MaterialTheme(colorScheme = m3.composeColorScheme()) {
@@ -137,9 +131,8 @@ private fun Tile(context: Context, type: BackgroundType, on: Boolean, colors: Ch
 
 @Composable
 private fun CheckBadge(colors: ChoiceColors.Palette, modifier: Modifier) {
-    val pop by animateFloatAsState(1f, spring(0.45f, 300f), label = "pop")
     val path = remember { android.graphics.Path() }
-    Canvas(modifier.size(26.dp).scale(pop)) {
+    Canvas(modifier.size(26.dp)) {
         CardShape.outline(path, size.width / 2, size.height / 2, size.minDimension / 2,
             CardShape.COOKIE_9, CardShape.COOKIE_9, 1f, 0.3f)
         drawPath(path.asComposePath(), colors.track)
@@ -186,7 +179,7 @@ private fun DrawScope.thumbnail(type: BackgroundType, accent: Color, ink: Color)
             drawPath(p, accent.copy(alpha = .3f + i * .15f), style = line)
         }
         BackgroundType.SPACE -> repeat(22) { i ->
-            drawCircle(Color.White.copy(alpha = .4f + (i % 3) * .2f), if (i % 5 == 0) 1.8.dp.toPx() else 0.9.dp.toPx(),
+            drawCircle(ink.copy(alpha = .4f + (i % 3) * .2f), if (i % 5 == 0) 1.8.dp.toPx() else 0.9.dp.toPx(),
                 Offset(x(((i * 37) % 110) / 110f), y(((i * 23) % 58) / 58f)))
         }
         BackgroundType.SHAPES -> {
@@ -199,7 +192,7 @@ private fun DrawScope.thumbnail(type: BackgroundType, accent: Color, ink: Color)
             }, accent, style = line)
         }
         BackgroundType.SNOW -> repeat(16) { i ->
-            drawCircle(Color.White.copy(alpha = .7f), (1 + i % 3) * 0.9.dp.toPx(),
+            drawCircle(ink.copy(alpha = .7f), (1 + i % 3) * 0.9.dp.toPx(),
                 Offset(x(((i * 29 + 7) % 110) / 110f), y(((i * 17 + 5) % 58) / 58f)))
         }
         BackgroundType.GRID -> for (i in 0 until 40) {

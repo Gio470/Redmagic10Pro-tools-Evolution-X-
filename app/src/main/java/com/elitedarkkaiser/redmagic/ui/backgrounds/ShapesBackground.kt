@@ -5,16 +5,11 @@
 
 package com.elitedarkkaiser.redmagic.ui.backgrounds
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.lerp
@@ -22,7 +17,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -32,15 +26,12 @@ import kotlin.math.sqrt
 @Composable
 fun ShapesBackground(
     modifier: Modifier = Modifier,
-    enableParallax: Boolean = true,
-    speedMultiplier: Float = 1f,
-    patchingCompleted: Boolean = false
+    enableParallax: Boolean = true
 ) {
     val primaryColor   = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
     val tertiaryColor  = MaterialTheme.colorScheme.tertiary
     val context        = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
     val parallaxState = rememberParallaxState(
         enableParallax = enableParallax,
@@ -71,41 +62,32 @@ fun ShapesBackground(
         )
     }
 
-    val time = rememberAnimatedTime(speedMultiplier)
-
-    val scatterProgress = remember { Animatable(0f) }
-    CompletionEffect(patchingCompleted) {
-        coroutineScope.launch {
-            scatterProgress.snapTo(0f)
-            scatterProgress.animateTo(1f, tween(1000, easing = FastOutSlowInEasing))
-            scatterProgress.animateTo(0f, tween(600,  easing = FastOutSlowInEasing))
-        }
-    }
+    val time = rememberAnimatedTime()
 
     // Smoothed positions - lerped toward raw Lissajous targets each frame
-    val smoothedPositions = remember { mutableStateListOf<Offset>() }
-    if (smoothedPositions.isEmpty()) smoothedPositions.addAll(configs.map { Offset(it.cx, it.cy) })
+    // Plain values: the drawing below both reads and writes them, and would call for itself again.
+    val smoothedPositions = remember { Array(configs.size) { Offset(configs[it].cx, configs[it].cy) } }
+    val smoothedAt = remember { floatArrayOf(-1f) }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val t        = time.value
         val tiltX    = parallaxState.tiltX.value
         val tiltY    = parallaxState.tiltY.value
         val twoPi    = 2f * PI.toFloat()
-        val sp       = scatterProgress.value
-        val screenCx = size.width  * 0.5f
-        val screenCy = size.height * 0.5f
         val base     = 18000f
 
         // Step 1: update smoothed positions
         // Compute Lissajous target and lerp in one pass - avoids allocating a
         // temporary rawPositions list each frame.
-        configs.forEachIndexed { i, c ->
+        if (t != smoothedAt[0]) configs.forEachIndexed { i, c ->
             val px = c.cx + c.ampX * sin(t * twoPi * c.fx1 / base) +
                     c.ampX * 0.25f * sin(t * twoPi * c.fx2 / base + 1.4f)
             val py = c.cy + c.ampY * sin(t * twoPi * c.fy1 / base + 0.8f) +
                     c.ampY * 0.20f * cos(t * twoPi * c.fy2 / base + 0.3f)
             smoothedPositions[i] = lerp(smoothedPositions[i], Offset(px, py), 0.04f)
         }
+
+        smoothedAt[0] = t
 
         // Step 2: draw each solid
         configs.forEachIndexed { index, config ->
@@ -115,20 +97,11 @@ fun ShapesBackground(
             val baseCx = pos.x * size.width  + tiltX * parallaxStrength
             val baseCy = pos.y * size.height + tiltY * parallaxStrength
 
-            // Scatter: fly outward from screen center
-            val dirX  = baseCx - screenCx
-            val dirY  = baseCy - screenCy
-            val eased = 1f - (1f - sp) * (1f - sp)
-            val centerX = baseCx + dirX * eased * 1.4f
-            val centerY = baseCy + dirY * eased * 1.4f
-
             // Rotation angles - each axis at its own speed
-            val scatterBoost = sp * (4f + index * 0.3f)
-            val angleX = t * config.rotSpeeds.x * 0.0004f + scatterBoost * 1.2f
-            val angleY = t * config.rotSpeeds.y * 0.0003f + scatterBoost
-            val angleZ = t * config.rotSpeeds.z * 0.0002f + scatterBoost * 0.8f
+            val angleX = t * config.rotSpeeds.x * 0.0004f
+            val angleY = t * config.rotSpeeds.y * 0.0003f
+            val angleZ = t * config.rotSpeeds.z * 0.0002f
 
-            val baseAlpha = if (sp > 0f) (1f - sp).coerceIn(0f, 1f) * 0.20f else 0.20f
             val color = when (config.colorIdx) {
                 0    -> primaryColor
                 1    -> secondaryColor
@@ -140,11 +113,11 @@ fun ShapesBackground(
                 angleX  = angleX,
                 angleY  = angleY,
                 angleZ  = angleZ,
-                cx      = centerX,
-                cy      = centerY,
+                cx      = baseCx,
+                cy      = baseCy,
                 scale   = config.scale,
                 color   = color,
-                alpha   = baseAlpha
+                alpha   = 0.20f
             )
         }
     }

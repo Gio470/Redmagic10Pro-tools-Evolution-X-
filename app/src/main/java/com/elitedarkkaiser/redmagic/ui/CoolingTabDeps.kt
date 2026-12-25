@@ -1,11 +1,9 @@
 package com.elitedarkkaiser.redmagic.ui
 
 import android.widget.LinearLayout
-import android.widget.TextView
 
 data class CoolingTabDeps(
     val scrollTabContainer: () -> LinearLayout,
-    val subtleLabel: (String) -> TextView,
 
     val getSelectedCurve: () -> String,
     val setSelectedCurve: (String) -> Unit,
@@ -15,7 +13,7 @@ data class CoolingTabDeps(
     val setAutoFanCurveEnabled: (Boolean) -> Unit,
     val setAutoFanEnabledSaved: (Boolean) -> Unit,
 
-    /** The master fan power switch next to the temperature hero — separate from the per-level
+    /** The Fan card's master switch -- separate from the per-level
      *  on/off HardwareController.setFanLevel(0) already does, this is the whole card's own switch. */
     val getFanPowerEnabled: () -> Boolean,
     val setFanPowerEnabled: (Boolean) -> Unit,
@@ -24,5 +22,7 @@ data class CoolingTabDeps(
     val startAutoFanService: () -> Unit,
     val stopAutoFanService: () -> Unit,
     val refreshStatus: () -> Unit,
+    /** The same after a write to the fan, and again once it has had time to change speed. */
+    val fanChanged: () -> Unit,
     val updateManualCurveUiState: () -> Unit
 )

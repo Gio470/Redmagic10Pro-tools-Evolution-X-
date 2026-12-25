@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewTreeObserver
 import com.elitedarkkaiser.redmagic.FanLedCycle
+import com.elitedarkkaiser.redmagic.HardwareController
 import com.elitedarkkaiser.redmagic.ui.MotionPrefs
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -31,6 +32,12 @@ internal class PhoneView(
 
     /** Called once if the phone cannot draw it, after the view has hidden itself. */
     var whenFailed: (() -> Unit)? = null
+
+    /**
+     * Called as each frame comes on screen, with where each [PhoneScene.Part] is in it, once
+     * [PhoneScene.pointing] asks for that.
+     */
+    var whenPointed: ((FloatArray) -> Unit)? = null
 
     // Woken from whichever thread wrote to the hardware.
     @Volatile private var renderer: PhoneRenderer? = null
@@ -112,6 +119,9 @@ internal class PhoneView(
                 scene.cycleColors = FanLedCycle.colors(context)
                 scene.cycleMs = FanLedCycle.speedMs(context)
             }
+            // The chip keeps its own time, so a light that has run for long is no longer where this
+            // would draw it. Not from here: it is a root command.
+            Thread { HardwareController.restartLights() }.start()
         }
         seen = now
         renderer?.setRunning(now)
@@ -133,7 +143,9 @@ internal class PhoneView(
         return true
     }
 
-    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) {
+        whenPointed?.let { tell -> renderer?.parts?.let(tell) }
+    }
 
     override fun onFirstFrame() {
         if (scene.motion == MotionPrefs.Preset.OFF) alpha = 1f

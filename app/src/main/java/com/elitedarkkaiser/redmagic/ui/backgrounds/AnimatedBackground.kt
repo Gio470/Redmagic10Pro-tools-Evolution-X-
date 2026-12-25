@@ -5,7 +5,6 @@
 
 package com.elitedarkkaiser.redmagic.ui.backgrounds
 
-import android.annotation.SuppressLint
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -31,8 +30,6 @@ enum class BackgroundType(val displayName: String) {
     RANDOM("Random");
 
     companion object {
-        val DEFAULT = NONE
-
         /** All types that can be picked when RANDOM is active (excludes NONE and RANDOM itself). */
         val RANDOMIZABLE: List<BackgroundType> = entries.filter { it != NONE && it != RANDOM }
     }
@@ -42,27 +39,20 @@ enum class BackgroundType(val displayName: String) {
  * Animated background with multiple visual styles.
  * Creates subtle floating effects that can be used across all screens.
  *
- * When [type] is [BackgroundType.RANDOM], [resolvedType] must be provided —
- * it holds the already-resolved random type from the ViewModel so the choice
- * stays stable for the current session/interval.
+ * When [type] is [BackgroundType.RANDOM], [resolvedType] is the one that was
+ * picked, which the caller remembers so it stays the same.
  */
 @Composable
-@SuppressLint("ModifierParameter")
 fun AnimatedBackground(
-    type: BackgroundType = BackgroundType.CIRCLES,
+    type: BackgroundType,
     resolvedType: BackgroundType? = null,
-    enableParallax: Boolean = true,
-    speedMultiplier: () -> Float = { 1f },
-    patchingCompleted: () -> Boolean = { false }
+    enableParallax: Boolean = true
 ) {
     val effectiveType = if (type == BackgroundType.RANDOM) {
         resolvedType ?: BackgroundType.CIRCLES
     } else {
         type
     }
-
-    val resolvedSpeed = speedMultiplier()
-    val resolvedPatchingCompleted = patchingCompleted()
 
     // No background blends across its own layers, so clipping alone is enough. Compositing offscreen
     // would allocate a full-screen render target and re-composite it every frame for nothing
@@ -74,57 +64,39 @@ fun AnimatedBackground(
         when (effectiveType) {
             BackgroundType.CIRCLES -> CirclesBackground(
                 modifier = Modifier.fillMaxSize(),
-                enableParallax = enableParallax,
-                speedMultiplier = resolvedSpeed,
-                patchingCompleted = resolvedPatchingCompleted
+                enableParallax = enableParallax
             )
             BackgroundType.RINGS -> RingsBackground(
                 modifier = Modifier.fillMaxSize(),
-                enableParallax = enableParallax,
-                speedMultiplier = resolvedSpeed,
-                patchingCompleted = resolvedPatchingCompleted
+                enableParallax = enableParallax
             )
             BackgroundType.MESH -> MeshBackground(
                 modifier = Modifier.fillMaxSize(),
-                enableParallax = enableParallax,
-                speedMultiplier = resolvedSpeed,
-                patchingCompleted = resolvedPatchingCompleted
+                enableParallax = enableParallax
             )
             BackgroundType.SPACE -> SpaceBackground(
                 modifier = Modifier.fillMaxSize(),
-                enableParallax = enableParallax,
-                speedMultiplier = resolvedSpeed,
-                patchingCompleted = resolvedPatchingCompleted
+                enableParallax = enableParallax
             )
             BackgroundType.SHAPES -> ShapesBackground(
                 modifier = Modifier.fillMaxSize(),
-                enableParallax = enableParallax,
-                speedMultiplier = resolvedSpeed,
-                patchingCompleted = resolvedPatchingCompleted
+                enableParallax = enableParallax
             )
             BackgroundType.SNOW -> SnowBackground(
                 modifier = Modifier.fillMaxSize(),
-                enableParallax = enableParallax,
-                speedMultiplier = resolvedSpeed,
-                patchingCompleted = resolvedPatchingCompleted
+                enableParallax = enableParallax
             )
             BackgroundType.GRID -> GridBackground(
                 modifier = Modifier.fillMaxSize(),
-                enableParallax = enableParallax,
-                speedMultiplier = resolvedSpeed,
-                patchingCompleted = resolvedPatchingCompleted
+                enableParallax = enableParallax
             )
             BackgroundType.PARTICLES -> ParticlesBackground(
                 modifier = Modifier.fillMaxSize(),
-                enableParallax = enableParallax,
-                speedMultiplier = resolvedSpeed,
-                patchingCompleted = resolvedPatchingCompleted
+                enableParallax = enableParallax
             )
             BackgroundType.MATRIX -> MatrixBackground(
                 modifier = Modifier.fillMaxSize(),
-                enableParallax = enableParallax,
-                speedMultiplier = resolvedSpeed,
-                patchingCompleted = resolvedPatchingCompleted
+                enableParallax = enableParallax
             )
             BackgroundType.NONE -> Unit
             // effectiveType is never RANDOM (resolved above), but the branch is required for exhaustiveness

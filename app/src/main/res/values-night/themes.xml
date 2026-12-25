@@ -1,10 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!--
-        The UI is hand-drawn (no XML layouts/Compose), so this theme's only job is to hand
-        MaterialColors.getColor(...) a real Material 3 / Material You color scheme to sample
-        from at runtime. Explicit Dark base (not DayNight) because the app's drawn surfaces are
-        always dark-styled by design; RedMagicApplication applies dynamic (wallpaper-derived)
-        colors on top when the device supports it (Android 12+), else these seed tones are used.
+        Hands MaterialColors.getColor(...) a real Material 3 colour scheme for whatever Palette
+        does not generate. This is the dark half of values/themes.xml.
     -->
     <style name="Theme.RedmagicTools" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">#8FA3BF</item>
@@ -35,13 +32,13 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <!-- Dark surfaces need light system-bar icons; values/ sets these the other way. -->
-        <item name="android:windowLightStatusBar" tools:targetApi="23">false</item>
-        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
         <item name="android:enforceStatusBarContrast" tools:targetApi="29">false</item>
         <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
         <!-- Use the full panel on a cutout device rather than letterboxing below it; the content
              pads itself by the cutout inset so nothing lands under the camera. -->
-        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27">shortEdges</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <!-- Android 12+ launch splash intentionally has no app icon or branding image. -->
         <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/splash_empty</item>
         <item name="android:windowSplashScreenIconBackgroundColor" tools:targetApi="31">@android:color/transparent</item>

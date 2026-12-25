@@ -30,8 +30,8 @@ android {
         applicationId = "com.evolution.redmagictools"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.3.0"
+        versionCode = 6
+        versionName = "3.0.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -114,24 +114,28 @@ dependencies {
     // Spring physics for Material 3 Expressive's motion (press/selection settle).
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
 
-    // Compose is used only to host the NPatch-style glass bottom nav bar (ComposeView
-    // embedded in the otherwise classic-Views UI) via androidx.activity.ComponentActivity.
+    // Compose draws the glass bar and controls, the sliders, the choices and the animated
+    // backgrounds, each in a ComposeView inside an otherwise classic-Views UI.
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
-    // Material 3 Expressive's ContainedLoadingIndicator (Home's loading overlay), pinned rather
-    // than taken from the BOM: the component is not in material3 1.4.0 stable -- it landed in the
-    // 1.4.0 alphas, was pulled before 1.4.0-beta01, and returned in the 1.5.0 alphas. This alpha
-    // is the version that carries it without moving the Compose runtime; 1.5.0-alpha would drag
-    // ui/foundation to 1.12.0-beta01 underneath the glass bar, which is built on 1.10.3.
+    // Material 3 Expressive's LoadingIndicator (the loading overlay), pinned rather than taken from
+    // the BOM: the component is not in material3 1.4.0 stable -- it landed in the 1.4.0 alphas, was
+    // pulled before 1.4.0-beta01, and returned in the 1.5.0 alphas. This alpha is the version that
+    // carries it without moving the Compose runtime; 1.5.0-alpha would drag ui/foundation to
+    // 1.12.0-beta01 underneath the glass bar, which is built on 1.10.3. The first-run guide uses its
+    // MaterialShapes.
     implementation("androidx.compose.material3:material3:1.4.0-alpha18")
-    implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("io.github.kyant0:backdrop:1.0.6")
     // Settings' animated backgrounds (ported from MorpheApp/morphe-manager) gate their frame
     // loop on the host's lifecycle state via repeatOnLifecycle/LocalLifecycleOwner.
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    // compileOnly: the Xposed framework provides these classes at runtime, so they must not be
+    // packaged. Stubs of our own, since the real artifact is on neither repository used here:
+    // see xposed-api/README.md.
+    compileOnly(project(":xposed-api"))
 
 }

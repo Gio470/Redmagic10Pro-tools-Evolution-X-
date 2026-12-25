@@ -65,7 +65,7 @@ class TouchInjectorMathTest {
     @Test fun mergedTouchscreenCopiesThePanelWithTwoMoreSlots() {
         val panel = TouchInjectorMath.parseDevices(listing).first { it.isTouchscreen }
         // Plain text checks: org.json is only a stub in JVM unit tests.
-        val json = TouchInjectorMath.registerJson(panel.abs)
+        val json = TouchInjectorMath.registerJson(panel.abs, 10 + TouchInjectorMath.EXTRA_SLOTS)
         assertTrue(json.contains(""""command":"register""""))
         assertTrue(json.contains(""""name":"${TouchInjectorMath.MERGED_NAME}""""))
         // The slot axis gets two more slots; the panel's other axes are copied as they are.

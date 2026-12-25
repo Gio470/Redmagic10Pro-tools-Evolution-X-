@@ -17,6 +17,13 @@ internal class ExclusiveTriggerSensors(
     interface Input : Closeable {
         fun grab()
         fun poll(): List<Key>
+        /** What to wait on for the next key, where there is such a thing. */
+        val waitOn: android.system.StructPollfd? get() = null
+    }
+
+    private companion object {
+        /** Short of what [stop] waits. */
+        const val WAIT_MS = 200
     }
 
     @Volatile var active = false
@@ -59,7 +66,10 @@ internal class ExclusiveTriggerSensors(
         val held = Array(inputs.size) { mutableSetOf<Int>() }
         var failure: Throwable? = null
         try {
+            val waitOn = inputs.mapNotNull { it.waitOn }.toTypedArray()
             while (active) {
+                // On all of them at once: one after the other, a press waited for the idle one.
+                if (waitOn.isNotEmpty()) android.system.Os.poll(waitOn, WAIT_MS)
                 inputs.forEachIndexed { side, input ->
                     input.poll().forEach { key ->
                         if (!active) return@forEach
@@ -114,12 +124,13 @@ private class EvdevTriggerInput(path: String) : ExclusiveTriggerSensors.Input {
         events = android.system.OsConstants.POLLIN.toShort()
     }
     private val buffer = ByteArray(24 * 32)
+    override val waitOn get() = poll
 
     override fun grab() = EvdevGrab.take(fd)
 
     override fun poll(): List<ExclusiveTriggerSensors.Key> {
         poll.revents = 0
-        android.system.Os.poll(arrayOf(poll), 25)
+        android.system.Os.poll(arrayOf(poll), 0)
         check(poll.revents.toInt() and (android.system.OsConstants.POLLERR or
             android.system.OsConstants.POLLHUP or android.system.OsConstants.POLLNVAL) == 0) {
             "trigger sensor disconnected"

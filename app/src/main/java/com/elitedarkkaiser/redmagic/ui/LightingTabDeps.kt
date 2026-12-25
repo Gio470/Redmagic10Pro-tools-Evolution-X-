@@ -15,7 +15,8 @@ data class LightingTabDeps(
     val showLogoLedDialog: () -> Unit,
     val showShoulderLedDialog: () -> Unit,
     val getGameModeEnabled: () -> Boolean,
-    val setGameModeEnabled: (Boolean) -> Unit,
+    /** Told on the main thread if it had to be switched off again. */
+    val setGameModeEnabled: (Boolean, refused: () -> Unit) -> Unit,
     val showGameModeAppPicker: () -> Unit,
     val gameModeEditor: () -> View,
     val gameModeAppsSummary: () -> String,
@@ -23,7 +24,7 @@ data class LightingTabDeps(
     val setChargingLedEnabled: (Boolean) -> Unit,
     val chargingEditor: () -> View,
     val getCallLightingEnabled: () -> Boolean,
-    val setCallLightingEnabled: (Boolean) -> Unit,
+    val setCallLightingEnabled: (Boolean, refused: () -> Unit) -> Unit,
     val getPauseFanDuringCalls: () -> Boolean,
     val setPauseFanDuringCalls: (Boolean) -> Unit,
     val callLightingEditor: () -> View

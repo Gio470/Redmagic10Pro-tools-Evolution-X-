@@ -96,6 +96,8 @@ class M3(private val context: Context) {
             androidx.core.graphics.ColorUtils.setAlphaComponent(primaryContainer, (255 * 0.7f).toInt()),
             surfaceContainerHigh
         )
+    /** The empty part of a bar. Clear, so it shows on a coloured card as well as a plain one. */
+    val meterTrack: Int get() = androidx.core.graphics.ColorUtils.setAlphaComponent(onSurface, 36)
     val onSurface: Int get() = color(MaterialAttr.colorOnSurface, "#E8EEF7")
     val onSurfaceVariant: Int get() = color(MaterialAttr.colorOnSurfaceVariant, "#C0C8D4")
     val outline: Int get() = color(MaterialAttr.colorOutline, "#8B95A5")
@@ -115,11 +117,9 @@ class M3(private val context: Context) {
 
     /** The M3 corner sizes used by the app, in dp. */
     object Shape {
-        const val none = 0
         const val extraSmall = 4
         const val small = 8
         const val medium = 12
-        const val large = 16
         const val extraLarge = 28
 
         const val full = 999
@@ -136,7 +136,6 @@ class M3(private val context: Context) {
         const val sm = 12
         const val md = 16
         const val lg = 24
-        const val xl = 32
     }
 
     /**
@@ -166,15 +165,11 @@ class M3(private val context: Context) {
         const val textButtonPadding = 12
         const val buttonMinWidth = 58
 
-        /** Filter/assist chip height, and the filled text field's container height. */
-        const val chip = 32
+        /** The filled text field's container height. */
         const val textField = 56
 
         /** Iconify's card corner: preference groups, list wells and standalone cards. */
         const val groupCorner = 24
-
-        /** Divider thickness; the rest of a divider is its colour, outlineVariant. */
-        const val divider = 1
 
         /** M3's disabled state: content at 38% of its enabled opacity. */
         const val disabledAlpha = 0.38f
@@ -229,8 +224,6 @@ class M3(private val context: Context) {
             get() = android.view.animation.PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
         val emphasizedAccelerate: android.view.animation.Interpolator
             get() = android.view.animation.PathInterpolator(0.3f, 0f, 0.8f, 0.15f)
-        val standard: android.view.animation.Interpolator
-            get() = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
 
         /** Expressive motion scheme, fast spatial spring: presses and small movements. */
         const val springFastSpatialDamping = 0.6f
@@ -293,7 +286,6 @@ class M3(private val context: Context) {
         const val GROUP_CORNER_SMALL = 4
     }
 
-    /** A filled, rounded surface with a proper M3 ripple state layer. */
     /** Card surfaces use blur regardless of which theme role supplies their tint. */
     fun cardFill(fill: Int): GradientDrawable =
         BackdropFill(if (fill == primary || fill == secondary || fill == tertiary) 0.85f else 0f)
@@ -304,22 +296,6 @@ class M3(private val context: Context) {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = dpF(cornerDp.toFloat())
             setColor(fill)
-        }
-        val mask = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpF(cornerDp.toFloat())
-            setColor(Color.WHITE)
-        }
-        return RippleDrawable(ColorStateList.valueOf(stateLayer(rippleOn)), content, mask)
-    }
-
-    /** An outlined surface (transparent fill, hairline outline) with a ripple. */
-    fun outlined(cornerDp: Int, strokeColor: Int, rippleOn: Int): Drawable {
-        val content = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = dpF(cornerDp.toFloat())
-            setColor(Color.TRANSPARENT)
-            setStroke(dp(1), strokeColor)
         }
         val mask = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -356,8 +332,8 @@ class M3(private val context: Context) {
         // Spring values come from Settings' motion intensity on every touch; see [MotionPrefs].
         MotionPrefs.bindScalePress(view, baseScale = pressedScale)
 
-    /** The five M3 button types, highest emphasis first, plus the tonal error variant. */
-    enum class ButtonKind { Filled, Tonal, Outlined, Text, Danger }
+    /** The M3 button types the app uses, highest emphasis first. */
+    enum class ButtonKind { Filled, Tonal, Text }
 
     /** The Expressive button sizes this app uses: small (the default, 40dp) and medium (56dp). */
     enum class ButtonSize { Small, Medium }
@@ -381,9 +357,7 @@ class M3(private val context: Context) {
         val (fill, onFill) = when (kind) {
             ButtonKind.Filled -> primary to onPrimary
             ButtonKind.Tonal -> secondaryContainer to onSecondaryContainer
-            ButtonKind.Outlined -> Color.TRANSPARENT to onSurfaceVariant
             ButtonKind.Text -> Color.TRANSPARENT to primary
-            ButtonKind.Danger -> errorContainer to onErrorContainer
         }
         styleText(this, if (size == ButtonSize.Small) Type.labelLarge else Type.titleMedium, onFill)
 
@@ -391,11 +365,10 @@ class M3(private val context: Context) {
         val pressedRadius = dpF(
             (if (size == ButtonSize.Small) Shape.small else Shape.medium).toFloat()
         )
-        val content = GradientDrawable().apply {
+        val content = GlassButtonFill(dpF(1f), onSurface, strong = kind == ButtonKind.Filled).apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = restRadius
             setColor(fill)
-            if (kind == ButtonKind.Outlined) setStroke(dp(1), outlineVariant)
         }
         val mask = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -414,6 +387,7 @@ class M3(private val context: Context) {
         setPadding(dp(horizontal), dp(insetDp), dp(horizontal), dp(insetDp))
 
         morphOnPress(this, listOf(content, mask), restRadius, pressedRadius)
+        GlassPrefs.follow(this) { invalidate() }
         if (onClick != null) setOnClickListener { v ->
             UiSounds.play(context, UiSounds.Sound.CLICK)
             UiHaptics.perform(v, UiHaptics.Kind.TAP)
@@ -476,37 +450,19 @@ class M3(private val context: Context) {
         }
 
     /**
-     * A screen section: a label with its content stacked underneath, on no surface of its own.
-     *
-     * The reference app has no outer card — grouping comes from the header and from each control
-     * being its own rounded surface, which is why this container draws nothing itself.
-     */
-    fun section(title: String): LinearLayout =
-        LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(Space.xs) }
-            addView(groupHeader(title))
-        }
-
-    /**
      * A section governed by one master switch: a card carrying the title and the switch, with what
-     * it governs folded away beneath while it is off. See [SwitchSection].
+     * it governs beneath. See [SwitchSection].
      */
     fun sectionWithSwitch(
         title: String,
-        switch: View,
-        glyph: String? = null,
-        supporting: String? = null
+        switch: com.google.android.material.materialswitch.MaterialSwitch,
+        glyph: String,
+        supporting: String
     ): SwitchSection = SwitchSection(context, this, title, switch, glyph, supporting)
 
     /**
      * One row of the reference app's lists: a pastel icon chip, a title with optional supporting
-     * text, and whatever control belongs on the right — separated from it by a hairline rule when
-     * the row is tappable in its own right, which is how that app signals the two do different
-     * things.
+     * text, and whatever control belongs on the right.
      */
     fun row(
         title: String,
@@ -515,7 +471,6 @@ class M3(private val context: Context) {
         supportingView: TextView? = null,
         glyph: String? = null,
         trailing: View? = null,
-        divided: Boolean = false,
         onClick: (() -> Unit)? = null
     ): LinearLayout {
         return LinearLayout(context).apply {
@@ -595,16 +550,7 @@ class M3(private val context: Context) {
 
             if (trailing is com.google.android.material.materialswitch.MaterialSwitch) tintSwitch(trailing, glyph)
             if (trailing != null) {
-                if (divided) {
-                    addView(View(context).apply {
-                        setBackgroundColor(outlineVariant)
-                    }, LinearLayout.LayoutParams(dp(Metrics.divider), dp(Space.xl)).apply {
-                        marginStart = dp(Metrics.listInset)
-                        marginEnd = dp(Metrics.listInset)
-                    })
-                } else {
-                    addView(View(context), LinearLayout.LayoutParams(dp(Metrics.listInset), 1))
-                }
+                addView(View(context), LinearLayout.LayoutParams(dp(Metrics.listInset), 1))
                 addView(trailing)
             }
         }
@@ -618,8 +564,8 @@ class M3(private val context: Context) {
         if (strong) ShapeChip(context, glyph, primary, onPrimary, CHIP_GLYPH_SP)
         else ShapeChip(context, glyph, secondaryContainer, onSecondaryContainer, CHIP_GLYPH_SP)
 
-    /** The accent a home card is tinted with: Iconify cycles primary, secondary, neutral, tertiary. */
-    enum class HomeTint { Primary, Secondary, Neutral, Tertiary }
+    /** The accent a home card is tinted with, or none. */
+    enum class HomeTint { Primary, Neutral }
 
     /**
      * An Iconify home card's fill and content colour: the accent's container at 20% over
@@ -632,8 +578,6 @@ class M3(private val context: Context) {
         )
         val (container, onContainer) = when (tint) {
             HomeTint.Primary -> primaryContainer to onPrimaryContainer
-            HomeTint.Secondary -> secondaryContainer to onSecondaryContainer
-            HomeTint.Tertiary -> tertiaryContainer to onTertiaryContainer
             HomeTint.Neutral -> return surfaceContainerHigh to onSurface
         }
         return over(container, 0.2f, surfaceContainerHigh) to over(onContainer, 0.25f, onSurface)
@@ -813,13 +757,13 @@ class M3(private val context: Context) {
      * surfaceContainerLow, so a busy screen reads as a few groups rather than one long run of
      * loose rows. Pass [label] to caption the group.
      */
-    fun insetGroup(label: String? = null, cornerDp: Int = GROUP_CORNER_LARGE): LinearLayout =
+    fun insetGroup(label: String? = null): LinearLayout =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             // Highest, not a mid container: a well sits inside a dialog panel that is already a
             // step off the page, and only the top of the ladder is away from that panel in both
             // schemes. A mid tone lands lighter than its own panel in light and reads as raised.
-            background = cardShape(wellSurface, cornerDp)
+            background = cardShape(wellSurface, GROUP_CORNER_LARGE)
             setPadding(dp(Space.md), dp(Space.md), dp(Space.md), dp(Space.md))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -848,11 +792,10 @@ class M3(private val context: Context) {
         )
     }
 
-    /** Tints a CheckBox/Switch with the M3 selection colors. */
     /**
      * Recolours the Material widgets under [root] from the generated palette.
      *
-     * Switches, checkboxes and radio buttons resolve their own colours from the theme when they are
+     * Switches resolve their own colours from the theme when they are
      * inflated, and the generated palette deliberately leaves the theme alone -- so without this
      * pass they would keep the shipped blue while every hand-drawn surface around them followed the
      * user's colour. One walk per tab build, where the rows are already being walked anyway.
@@ -860,7 +803,6 @@ class M3(private val context: Context) {
     fun tintWidgets(root: View) {
         when (root) {
             is com.google.android.material.materialswitch.MaterialSwitch -> tintSwitch(root)
-            is android.widget.CompoundButton -> tintCompoundButton(root)
             is ViewGroup -> for (i in 0 until root.childCount) tintWidgets(root.getChildAt(i))
         }
     }
@@ -878,9 +820,13 @@ class M3(private val context: Context) {
         switch.trackTintList = ColorStateList(
             arrayOf(checked, unchecked), intArrayOf(primary, surfaceContainerHighest)
         )
-        switch.trackDecorationTintList = ColorStateList(
-            arrayOf(checked, unchecked), intArrayOf(primary, outline)
-        )
+        val skin = switch.getTag(com.elitedarkkaiser.redmagic.R.id.switch_glass) as? GlassSwitch
+            ?: GlassSwitch(switch).also {
+                switch.setTag(com.elitedarkkaiser.redmagic.R.id.switch_glass, it)
+                GlassPrefs.follow(switch) { it.wear() }
+            }
+        skin.outline = ColorStateList(arrayOf(checked, unchecked), intArrayOf(primary, outline))
+        skin.wear()
         if (glyph != null) switch.setTag(com.elitedarkkaiser.redmagic.R.id.switch_glyph, glyph)
         clickOnToggle(switch)
         showSwitchIcon(switch)
@@ -952,16 +898,5 @@ class M3(private val context: Context) {
             parent = group.parent as? ViewGroup
         }
         return null
-    }
-
-    /** Checkbox and radio: primary when selected, onSurfaceVariant when not, as the spec pairs them. */
-    fun tintCompoundButton(button: android.widget.CompoundButton) {
-        button.buttonTintList = ColorStateList(
-            arrayOf(
-                intArrayOf(android.R.attr.state_checked),
-                intArrayOf(-android.R.attr.state_checked)
-            ),
-            intArrayOf(primary, onSurfaceVariant)
-        )
     }
 }

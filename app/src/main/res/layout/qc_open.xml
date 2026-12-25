@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's notification opened up. The rows are filled in by NoticeLook, and are not there while
+     they have nothing in them. Their buttons have a margin all round, which is taken off again at
+     the two ends so that the row lines up with what is above it. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingBottom="4dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="bottom"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:id="@+id/qc_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textSize="29sp" />
+
+            <TextView
+                android:id="@+id/qc_sub"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:includeFontPadding="false"
+                android:maxLines="2"
+                android:paddingTop="4dp"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <!-- Taller and wider than the bars in them, for a finger to find. -->
+        <LinearLayout
+            android:id="@+id/qc_bars"
+            android:layout_width="wrap_content"
+            android:layout_height="50dp"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="-2dp"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:id="@+id/qc_level_1"
+                android:layout_width="22dp"
+                android:layout_height="match_parent"
+                android:foreground="@drawable/qc_chip_press">
+
+                <ImageView
+                    android:id="@+id/qc_bar_1"
+                    android:layout_width="17dp"
+                    android:layout_height="15dp"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/qc_chip_round" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/qc_level_2"
+                android:layout_width="22dp"
+                android:layout_height="match_parent"
+                android:foreground="@drawable/qc_chip_press">
+
+                <ImageView
+                    android:id="@+id/qc_bar_2"
+                    android:layout_width="17dp"
+                    android:layout_height="21dp"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/qc_chip_round" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/qc_level_3"
+                android:layout_width="22dp"
+                android:layout_height="match_parent"
+                android:foreground="@drawable/qc_chip_press">
+
+                <ImageView
+                    android:id="@+id/qc_bar_3"
+                    android:layout_width="17dp"
+                    android:layout_height="28dp"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/qc_chip_round" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/qc_level_4"
+                android:layout_width="22dp"
+                android:layout_height="match_parent"
+                android:foreground="@drawable/qc_chip_press">
+
+                <ImageView
+                    android:id="@+id/qc_bar_4"
+                    android:layout_width="17dp"
+                    android:layout_height="34dp"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/qc_chip_round" />
+            </FrameLayout>
+
+            <FrameLayout
+                android:id="@+id/qc_level_5"
+                android:layout_width="22dp"
+                android:layout_height="match_parent"
+                android:foreground="@drawable/qc_chip_press">
+
+                <ImageView
+                    android:id="@+id/qc_bar_5"
+                    android:layout_width="17dp"
+                    android:layout_height="40dp"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/qc_chip_round" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Only when something could not be done. -->
+    <TextView
+        android:id="@+id/qc_note"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:paddingTop="8dp"
+        android:textSize="12sp"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/qc_actions"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginStart="-2dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginEnd="-2dp"
+        android:orientation="horizontal"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/qc_chips"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginStart="-2dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginEnd="-2dp"
+        android:orientation="horizontal"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/qc_rounds"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:orientation="horizontal"
+        android:visibility="gone" />
+</LinearLayout>

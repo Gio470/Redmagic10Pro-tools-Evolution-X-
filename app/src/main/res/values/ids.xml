@@ -13,4 +13,12 @@
          ui/M3.kt's tintSwitch. -->
     <item name="switch_glyph" type="id" />
     <item name="switch_glyph_shown" type="id" />
+    <!-- What a switch is drawn with while Liquid glass is on. See ui/GlassViews.kt. -->
+    <item name="switch_glass" type="id" />
+    <!-- Tag key for where a light's page has its colours, which its card can open it at. See
+         ui/PageHost.kt's showColours. -->
+    <item name="page_colours" type="id" />
+    <!-- Tag key by which a page's content names the glass controls it has over the bar. See
+         ui/PageControls.kt's PageGlass. -->
+    <item name="page_glass" type="id" />
 </resources>

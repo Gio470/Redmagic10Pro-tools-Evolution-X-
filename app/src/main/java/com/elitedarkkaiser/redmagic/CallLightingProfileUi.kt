@@ -24,7 +24,7 @@ internal object CallLightingProfileUi {
             val logoKeys = keys("logo")
             val triggerKeys = keys("shoulder")
             fun read(keys: List<String>, colour: Int) = CallLightingState.readLed(activity,
-                keys[0], keys[1], keys[2], false, if (incoming) "flashing" else "steady", colour)
+                keys[0], keys[1], keys[2], if (incoming) "flashing" else "steady", colour)
             var fan = read(fanKeys, 5)
             var logo = read(logoKeys, 1)
             var triggers = read(triggerKeys, 8)

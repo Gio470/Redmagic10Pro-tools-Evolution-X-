@@ -15,7 +15,7 @@ object SectionPages {
     /** One card: what it says, and the view its page shows. */
     data class Entry(
         val title: String,
-        val subtitle: String?,
+        val subtitle: String,
         val glyph: String,
         val content: View
     )
@@ -40,7 +40,11 @@ object SectionPages {
             // (a root round trip still in flight) or still waiting for its initial state, and
             // setting isChecked from code would go straight past that. The card reads back what
             // the switch settled on, so a refused flip springs back there too.
-            write = { on -> if (switch.isEnabled) switch.isChecked = on },
+            write = { on ->
+                if (switch.isEnabled) switch.isChecked = on
+                // Switched off from its own page, which goes on showing its settings.
+                if (entry.content.isAttachedToWindow) showAll(entry.content)
+            },
             enabled = { switch.isEnabled }
         )
         // A feature that was nothing but its switch has no page left, so its card has nothing to
@@ -53,7 +57,7 @@ object SectionPages {
     }
 
     fun entry(section: SwitchSection): Entry =
-        Entry(section.title, section.supporting, section.glyph ?: Icons.CONFIGURE, section)
+        Entry(section.title, section.supporting, section.glyph, section)
 
     /**
      * Replaces every [SwitchSection] directly inside [container] with one grid of cards, placed
@@ -61,8 +65,7 @@ object SectionPages {
      */
     fun convert(activity: Activity, container: ViewGroup,
         extraItems: List<IconifyGrid.Item> = emptyList(),
-        decorate: (IconifyGrid.Item) -> IconifyGrid.Item = { it },
-        chips: List<IconifyGrid.Chip> = emptyList()) {
+        decorate: (IconifyGrid.Item) -> IconifyGrid.Item = { it }) {
         val sections = (0 until container.childCount)
             .map { container.getChildAt(it) }
             .filterIsInstance<SwitchSection>()
@@ -71,7 +74,7 @@ object SectionPages {
         sections.forEach { container.removeView(it) }
         container.addView(
             IconifyGrid.build(activity,
-                (sections.map { item(activity, entry(it)) } + extraItems).map(decorate), chips = chips),
+                (sections.map { item(activity, entry(it)) } + extraItems).map(decorate)),
             at
         )
     }
@@ -79,16 +82,10 @@ object SectionPages {
     /** Shows [entry]'s content as a page, taking it out of wherever it was last shown. */
     fun open(activity: Activity, entry: Entry) {
         (entry.content.parent as? ViewGroup)?.removeView(entry.content)
-        // A feature hides its settings while it is switched off, which is what kept a tab short:
-        // a section folds its body away. The
-        // switch is on the card now, so leaving them hidden here would only mean opening a screen
-        // with nothing on it.
-        val content = entry.content
-        if (content is SwitchSection) {
-            content.setExpanded(true, animate = false)
-        } else if (content is ViewGroup) {
-            for (i in 0 until content.childCount) content.getChildAt(i).visibility = View.VISIBLE
-        }
+        // A feature can hide its settings while it is switched off, as GameAssist's does. The switch
+        // is on the card now, so leaving them hidden here would only mean opening a screen with
+        // nothing on it.
+        showAll(entry.content)
         val body = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             // Lifted into the page's own title by PageHost.
@@ -103,6 +100,12 @@ object SectionPages {
             ))
         }
         M3Dialog.show(activity, panel)
+    }
+
+    private fun showAll(content: View) {
+        if (content is ViewGroup) {
+            for (i in 0 until content.childCount) content.getChildAt(i).visibility = View.VISIBLE
+        }
     }
 }
 

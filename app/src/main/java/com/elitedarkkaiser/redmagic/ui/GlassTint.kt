@@ -5,9 +5,9 @@ import com.google.android.material.color.utilities.Hct
 /** The colour a pane of glass is washed with, and how opaque that wash is at a given Tint. */
 object GlassTint {
 
-    /** The floating bar, the docked bar and the settings button: from near-clear to near-solid. */
-    const val BAR_MIN_ALPHA = 0.04f
-    const val BAR_MAX_ALPHA = 0.78f
+    /** The floating bar and the docked bar: from near-clear to near-solid. */
+    private const val BAR_MIN_ALPHA = 0.04f
+    private const val BAR_MAX_ALPHA = 0.78f
 
     /** Tone the wash sits at, relative to the surface it is drawn over. */
     private const val DARK_LIFT = 16.0
@@ -42,8 +42,8 @@ object GlassTint {
 
     /**
      * Bends the slider's travel towards the clear end. The top of the range has to reach a solid
-     * frosted panel for the Frosted preset to mean anything, but the defaults live in the lower
-     * third, and a straight line from clear to solid puts them halfway to opaque.
+     * frosted panel, but the defaults live in the lower third, and a straight line from clear to
+     * solid puts them halfway to opaque.
      */
     private const val CURVE = 1.35
 
@@ -58,10 +58,10 @@ object GlassTint {
 
     /**
      * The opaque colour to wash a pane of [surface] with. Alpha in the result is 0xFF -- how much
-     * of it lands is [alphaFor]'s business.
+     * of it lands is [bar]'s business.
      */
     @Synchronized
-    fun wash(surface: Int, isLight: Boolean): Int {
+    private fun wash(surface: Int, isLight: Boolean): Int {
         val key = (surface.toLong() shl 1) or (if (isLight) 1L else 0L)
         if (key == cachedKey && cachedWash != 0) return cachedWash
         val hct = Hct.fromInt(surface)
@@ -79,7 +79,7 @@ object GlassTint {
     /**
      * The opaque colour to wash a pane with when the glass takes the theme's colour: [accent]'s
      * hue, at a tone that sits over [surface] the way glass does. As with [wash], how much of it
-     * lands is [alphaFor]'s business.
+     * lands is [bar]'s business.
      */
     @Synchronized
     fun themedWash(surface: Int, accent: Int, isLight: Boolean): Int {
@@ -102,35 +102,15 @@ object GlassTint {
     }
 
     /**
-     * Maps the stored Tint (0..[GlassPrefs.MAX_TINT]) onto the opacity range a given kind of pane
-     * can use, along [CURVE].
+     * The wash for a bottom bar, as one ARGB colour ready to draw. How opaque it is comes from the
+     * stored Tint (0..[GlassPrefs.MAX_TINT]), along [CURVE]. In the theme's colour when given the
+     * [accent] to take it from, which is what Dynamic tint does.
      */
-    fun alphaFor(tint: Float, minAlpha: Float, maxAlpha: Float): Float {
+    fun bar(surface: Int, isLight: Boolean, tint: Float, accent: Int?): Int {
         val fraction = (tint / GlassPrefs.MAX_TINT).coerceIn(0f, 1f)
-        return minAlpha + Math.pow(fraction.toDouble(), CURVE).toFloat() * (maxAlpha - minAlpha)
-    }
-
-    /**
-     * The wash and [alphaFor] together, as one ARGB colour ready to draw. The wash is [wash], or
-     * [themedWash] when there is an [accent] to take it from.
-     */
-    fun colorFor(
-        surface: Int,
-        isLight: Boolean,
-        tint: Float,
-        minAlpha: Float,
-        maxAlpha: Float,
-        accent: Int? = null
-    ): Int {
-        val alpha = (alphaFor(tint, minAlpha, maxAlpha) * 255f).toInt().coerceIn(0, 255)
+        val opacity = BAR_MIN_ALPHA + Math.pow(fraction.toDouble(), CURVE).toFloat() * (BAR_MAX_ALPHA - BAR_MIN_ALPHA)
+        val alpha = (opacity * 255f).toInt().coerceIn(0, 255)
         val colour = if (accent != null) themedWash(surface, accent, isLight) else wash(surface, isLight)
         return (alpha shl 24) or (colour and 0x00FFFFFF)
     }
-
-    /**
-     * The wash for a bottom bar or the settings button. In the theme's colour when given the
-     * [accent] to take it from, which is what Dynamic tint does.
-     */
-    fun bar(surface: Int, isLight: Boolean, tint: Float, accent: Int? = null): Int =
-        colorFor(surface, isLight, tint, BAR_MIN_ALPHA, BAR_MAX_ALPHA, accent)
 }

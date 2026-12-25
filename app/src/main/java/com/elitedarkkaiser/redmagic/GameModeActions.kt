@@ -2,30 +2,38 @@ package com.elitedarkkaiser.redmagic
 
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import com.elitedarkkaiser.redmagic.gametrigger.TriggerSetup
 
 internal object GameModeActions {
 
-    fun startServiceSilentlyIfPermitted(context: Context) {
-        // Several services restart this one after they finish with the LEDs. The master switch on
-        // Lighting has to hold across all of them, or switching Game Mode off would last only until
-        // the next call or charge ended.
-        if (!MasterSwitches.gameModeEnabled(context)) return
-        if (PermissionActions.hasUsageStatsPermission(context)) {
-            context.startService(Intent(context, GameModeService::class.java))
-        }
+    /** Has a game that is running put its fan level and lights on again. Nothing without one. */
+    fun refresh(context: Context) {
+        if (!GameModeService.running || !MasterSwitches.gameModeEnabled(context)) return
+        runCatching { context.startService(Intent(context, GameModeService::class.java)) }
     }
 
-    fun startServiceIfPermitted(context: Context) {
-        if (!PermissionActions.hasUsageStatsPermission(context)) {
-            com.elitedarkkaiser.redmagic.ui.UiToast.error(
-                context,
-                "Grant Usage Access to enable Game Mode"
-            )
-            return
-        }
+    private fun ready(context: Context) =
+        PermissionActions.hasUsageStatsPermission(context) && TriggerSetup.state(context).accessibility
 
-        context.startService(Intent(context, GameModeService::class.java))
+    /**
+     * Gets what Game Mode cannot do without, as root: Accessibility, which tells it a game has been
+     * opened, and usage access, which tells it the game has been left. [done] is told on the main
+     * thread whether it has both.
+     */
+    fun ensureAccess(context: Context, done: (Boolean) -> Unit) {
+        val app = context.applicationContext
+        Thread({
+            runCatching {
+                if (!PermissionActions.hasUsageStatsPermission(app)) {
+                    RootShell.exec("cmd appops set --user ${Process.myUid() / 100_000} ${app.packageName} GET_USAGE_STATS allow")
+                }
+                // Drawing over other apps is for trigger mapping, and not asked for here.
+                TriggerSetup.grant(app, readState = { TriggerSetup.state(app).copy(overlay = true) })
+            }.onFailure { android.util.Log.w("RedmagicGameMode", "Access could not be set up", it) }
+            Handler(Looper.getMainLooper()).post { done(ready(app)) }
+        }, "game-mode-access").start()
     }
-
 }
-

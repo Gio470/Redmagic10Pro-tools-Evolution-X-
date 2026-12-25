@@ -53,7 +53,6 @@ import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -66,6 +65,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.elitedarkkaiser.redmagic.ui.glassbar.GlassDrop
+import com.elitedarkkaiser.redmagic.ui.glassbar.GlassItem
+import com.elitedarkkaiser.redmagic.ui.glassbar.GlassRow
+import com.elitedarkkaiser.redmagic.ui.glassbar.overlayGlass
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.min
@@ -115,7 +118,6 @@ class ChoiceGroup<T>(
         set(value) { enabledState.value = value }
 
     val view: View = ComposeView(context).apply {
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         setContent {
             MaterialTheme(colorScheme = M3(context).composeColorScheme()) {
                 val pick: (Int) -> Unit = { index ->
@@ -128,8 +130,12 @@ class ChoiceGroup<T>(
                 }
                 val enabled = enabledState.value
                 val selectedIndex = selectedState.intValue
-                Box(Modifier.alpha(if (enabled) 1f else M3.Metrics.disabledAlpha)) {
-                    when (resolved) {
+                // Glass pieces dim themselves.
+                val glass = GlassPrefs.on && resolved != Style.LIQUID
+                Box(Modifier.alpha(if (enabled || glass) 1f else M3.Metrics.disabledAlpha)) {
+                    if (glass)
+                        GlassChoices(context, choices, selectedIndex, enabled, stacked = resolved == Style.SHAPES, pick)
+                    else when (resolved) {
                         Style.SHAPES -> ShapeButtons(context, choices, selectedIndex, enabled, pick)
                         Style.CHIPS -> IconChips(context, choices, selectedIndex, enabled, pick)
                         else -> LiquidSwitch(choices.map { it.label }, selectedIndex, enabled, pick)
@@ -162,6 +168,35 @@ private val bouncyDp = spring<Dp>(dampingRatio = 0.55f, stiffness = 380f)
 @Composable
 internal fun iconFont(context: Context): FontFamily? = remember {
     Icons.typeface(context)?.let { FontFamily(androidx.compose.ui.text.font.Typeface(it)) }
+}
+
+// ---- Glass -------------------------------------------------------------------------------------
+
+/** The same options as pieces of glass: [stacked] with all of their names, or the picked one's. */
+@Composable
+private fun <T> GlassChoices(context: Context, choices: List<Choice<T>>, selected: Int, enabled: Boolean,
+    stacked: Boolean, onPick: (Int) -> Unit) {
+    val m3 = M3(context)
+    val ink = remember(m3.primary, m3.surface, m3.onSurface) { glassInk(m3) }
+    // As many to a row as leaves the picked one room for its name.
+    val rows = if (stacked) 1 else (choices.size + 4) / 5
+    val perRow = (choices.size + rows - 1) / rows
+    val height = if (stacked) 64.dp else 48.dp
+    // Room for a pressed one to grow into, which is cut off at this view's edge.
+    Column(Modifier.padding(vertical = height * (GlassPrefs.MAX_PRESS_GROWTH / 2f)),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.withIndex().chunked(perRow).forEach { row ->
+            GlassRow(row.map { (index, choice) ->
+                val on = index == selected
+                GlassItem(choice.label, choice.glyph, choice.label, on, enabled = enabled,
+                    weight = if (stacked) 1f else if (on) 2.6f else 1f, choice = true,
+                    // The others show no name, and are told apart by holding one.
+                    longClick = if (stacked) null else {
+                        { Toast.makeText(context, choice.label, Toast.LENGTH_SHORT).show() }
+                    }) { onPick(index) }
+            }, ink, height = height, stacked = stacked, haptics = false)
+        }
+    }
 }
 
 // ---- Shape buttons -----------------------------------------------------------------------------
@@ -293,17 +328,39 @@ private fun LiquidTrack(labels: List<String>, selected: Int, enabled: Boolean, o
         launch { tail.animateTo(selected.toFloat(), spring(dampingRatio = 0.9f, stiffness = 90f)) }
     }
     val density = LocalDensity.current
+    val glass = GlassPrefs.on
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(56.dp).clip(RoundedCornerShape(28.dp)).background(colors.track)
+        Modifier.fillMaxWidth().height(if (glass) 48.dp else 56.dp).then(
+            if (glass) Modifier.overlayGlass { size ->
+                listOf(GlassDrop(size.width / 2f, size.height / 2f, size.width, size.height, size.height / 2f,
+                    colors.tonal.copy(alpha = GlassPrefs.offTint * 0.7f)))
+            } else Modifier.clip(RoundedCornerShape(28.dp)).background(colors.track))
     ) {
         val cell = with(density) { maxWidth.toPx() } / labels.size
         val inset = with(density) { 4.dp.toPx() }
-        Canvas(Modifier.fillMaxSize().alpha(shown)) {
+        // The labels are laid out from the right in a right-to-left language.
+        val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
+            androidx.compose.ui.unit.LayoutDirection.Rtl
+        fun at(option: Float) = cell * (if (rtl) labels.size - option - 0.5f else option + 0.5f)
+        // Two drops, the second trailing the first and running back into it.
+        if (glass) Box(Modifier.fillMaxSize().alpha(shown).overlayGlass { size ->
+            val h = size.height - inset * 2
+            val headX = at(head.value)
+            val tailX = at(tail.value)
+            val stretch = min(1f, abs(headX - tailX) / cell)
+            val tint = colors.accent.copy(alpha = GlassPrefs.onTint)
+            val merge = 28.dp.toPx() * stretch * GlassPrefs.now.melt
+            val back = h * (0.92f - 0.42f * stretch)
+            listOfNotNull(
+                GlassDrop(headX, size.height / 2f, cell - inset * 2, h, h / 2f, tint, merge),
+                GlassDrop(tailX, size.height / 2f, back, back, back / 2f, tint, merge).takeIf { stretch > 0.01f }
+            )
+        }) else Canvas(Modifier.fillMaxSize().alpha(shown)) {
             val h = size.height - inset * 2
             val r = h / 2
             val y = size.height / 2
-            val headX = cell * (head.value + 0.5f)
-            val tailX = cell * (tail.value + 0.5f)
+            val headX = at(head.value)
+            val tailX = at(tail.value)
             val w = cell - inset * 2
             drawRoundRect(colors.accent, Offset(headX - w / 2, inset), Size(w, h), CornerRadius(r, r))
             val dist = abs(headX - tailX)

@@ -12,11 +12,13 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.animation.core.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -50,36 +52,26 @@ fun AnimationFrameEffect(frameLoop: suspend CoroutineScope.() -> Unit) {
 }
 
 /**
- * Frame-based time accumulator that respects a [speedMultiplier].
- * Returns a [State<Float>] that increases every frame by (deltaMs * speedMultiplier).
- * This allows smooth speed changes without restarting animations.
+ * Time in ms since the background was first shown, counted only while the app is in front.
  * The value only steps once per [BACKGROUND_STEP_INTERVAL_MS], so a high refresh rate display
  * does not repaint the backdrop more often than its slow drift can show.
  */
 @Composable
-fun rememberAnimatedTime(speedMultiplier: Float): State<Float> {
+fun rememberAnimatedTime(): State<Float> {
     val time = remember { mutableFloatStateOf(0f) }
-    // targetSpeed is updated every recomposition via SideEffect (composition thread, safe to read in frame callback)
-    val targetSpeed = remember { mutableFloatStateOf(speedMultiplier) }
-    SideEffect { targetSpeed.floatValue = speedMultiplier }
 
     AnimationFrameEffect {
         var lastFrameMs = withInfiniteAnimationFrameMillis { it }
-        var currentSpeed = targetSpeed.floatValue
-        // Real elapsed time gates the step, while the scaled time is what the backdrop reads,
-        // so changing the speed never changes how often the canvas is invalidated
+        // elapsedMs says when a step is due, pendingTime is how far that step goes
         var elapsedMs = 0f
         var pendingTime = 0f
         while (true) {
             withInfiniteAnimationFrameMillis { frameMs ->
                 val delta = (frameMs - lastFrameMs).coerceIn(0L, 64L).toFloat()
                 lastFrameMs = frameMs
-                // Smooth lerp: 2.5/sec ramp — ~0.8s to reach target speed.
-                // High enough to feel reactive, low enough to avoid jarring jumps.
-                currentSpeed += (targetSpeed.floatValue - currentSpeed) * (delta / 1000f) * 2.5f
 
                 elapsedMs += delta
-                pendingTime += delta * currentSpeed
+                pendingTime += delta
                 if (elapsedMs >= BACKGROUND_STEP_INTERVAL_MS) {
                     time.floatValue += pendingTime
                     // Carry the remainder so the step keeps its cadence on 90 Hz panels too
@@ -90,17 +82,6 @@ fun rememberAnimatedTime(speedMultiplier: Float): State<Float> {
         }
     }
     return time
-}
-
-/**
- * Fires [onCompleted] exactly once when [patchingCompleted] flips to true.
- * Named with uppercase as required by Compose convention for Unit-returning Composables.
- */
-@Composable
-fun CompletionEffect(patchingCompleted: Boolean, onCompleted: () -> Unit) {
-    LaunchedEffect(patchingCompleted) {
-        if (patchingCompleted) onCompleted()
-    }
 }
 
 /**
@@ -116,12 +97,12 @@ data class ParallaxState(
  * Returns ParallaxState with current tilt values as State objects
  *
  * @param enableParallax Whether parallax effect is enabled
- * @param sensitivity Multiplier for tilt sensitivity (default 0.3f)
+ * @param sensitivity Multiplier for tilt sensitivity
  */
 @Composable
 fun rememberParallaxState(
     enableParallax: Boolean,
-    sensitivity: Float = 0.3f,
+    sensitivity: Float,
     context: Context
 ): ParallaxState {
     val smoothTiltX = remember { Animatable(0f) }
@@ -162,59 +143,60 @@ fun rememberParallaxState(
         }
     }
 
-    DisposableEffect(enableParallax) {
-        if (!enableParallax) {
-            // Early exit if parallax is disabled
-            return@DisposableEffect onDispose { }
-        }
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(enableParallax, owner) {
+        if (!enableParallax) return@LaunchedEffect
 
         val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val accelerometer = sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-            ?: // No accelerometer available
-            return@DisposableEffect onDispose { }
+            ?: return@LaunchedEffect
 
-        // Calibration belongs to one registration, so the baseline resets with the listener itself
-        var baselineX = 0f
-        var baselineY = 0f
-        var isCalibrated = false
+        // Only while the app is in front: left on, the sensor goes on reporting under a game.
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            // Calibration belongs to one registration, so the baseline resets with the listener itself
+            var baselineX = 0f
+            var baselineY = 0f
+            var isCalibrated = false
 
-        val listener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) {
-                if (!isCalibrated) {
-                    baselineX = event.values[0]
-                    baselineY = event.values[1]
-                    isCalibrated = true
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    if (!isCalibrated) {
+                        baselineX = event.values[0]
+                        baselineY = event.values[1]
+                        isCalibrated = true
+                    }
+
+                    val rawTiltX = event.values[0] - baselineX
+                    val rawTiltY = -(event.values[1] - baselineY)
+                    val target = Offset(rawTiltX * sensitivity, rawTiltY * sensitivity)
+
+                    // Sensor noise alone would retarget the springs forever, keeping the frame clock
+                    // awake even with the device flat on a table
+                    if ((target - tiltTarget.value).getDistance() > TILT_TARGET_THRESHOLD) {
+                        tiltTarget.value = target
+                    }
                 }
 
-                val rawTiltX = event.values[0] - baselineX
-                val rawTiltY = -(event.values[1] - baselineY)
-                val target = Offset(rawTiltX * sensitivity, rawTiltY * sensitivity)
-
-                // Sensor noise alone would retarget the springs forever, keeping the frame clock
-                // awake even with the device flat on a table
-                if ((target - tiltTarget.value).getDistance() > TILT_TARGET_THRESHOLD) {
-                    tiltTarget.value = target
-                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
             }
 
-            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-        }
+            // The spring does the smoothing, so a faster stream only produces targets it never reaches
+            sensorManager.registerListener(
+                listener,
+                accelerometer,
+                SensorManager.SENSOR_DELAY_UI
+            )
 
-        // The spring does the smoothing, so a faster stream only produces targets it never reaches
-        sensorManager.registerListener(
-            listener,
-            accelerometer,
-            SensorManager.SENSOR_DELAY_UI
-        )
-
-        onDispose {
-            sensorManager.unregisterListener(listener)
+            try { awaitCancellation() } finally { sensorManager.unregisterListener(listener) }
         }
     }
 
-    // Return State objects directly
-    return ParallaxState(
-        tiltX = smoothTiltX.asState(),
-        tiltY = smoothTiltY.asState()
-    )
+    // Read without being watched. The springs move on every frame of the panel; a background picks
+    // up the newest tilt on its own next step, and is not repainted in between for it.
+    return remember {
+        fun quiet(of: Animatable<Float, AnimationVector1D>) = object : State<Float> {
+            override val value: Float get() = Snapshot.withoutReadObservation { of.value }
+        }
+        ParallaxState(tiltX = quiet(smoothTiltX), tiltY = quiet(smoothTiltY))
+    }
 }

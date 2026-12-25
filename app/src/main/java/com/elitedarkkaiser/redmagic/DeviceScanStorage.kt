@@ -33,9 +33,6 @@ fun deviceScanModelStorage(context: Context): String {
 }
 
 fun hasDeviceCapabilityReportStorage(context: Context): Boolean {
-    // Was previously reading a different prefs file/key than saveDeviceCapabilityReportStorage
-    // ever wrote to, so this always returned false and the background scan re-ran on every
-    // launch rather than caching.
     return context.getSharedPreferences(AppPrefs.PREFS_NAME, Context.MODE_PRIVATE)
         .contains(DEVICE_SCAN_MODEL)
 }

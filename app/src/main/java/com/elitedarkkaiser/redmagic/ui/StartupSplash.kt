@@ -31,7 +31,7 @@ import kotlin.math.sin
 
 /**
  * The launch animation, in Material 3 Expressive style. KernelSU-Next's six-turn spin is the heart
- * of it; around that:
+ * of it.
  */
 object StartupSplash {
     private const val PREFS = "appearance"
@@ -72,43 +72,12 @@ object StartupSplash {
 
     // ---- Expressive shapes ---------------------------------------------------------------------
 
-    /**
-     * A smooth polar outline with [lobes] bumps [depth] deep, normalised so its outermost point
-     * sits on the radius. Close enough to M3's MaterialShapes at this size, and cheap to morph:
-     * two shapes blend by blending their radii angle by angle.
-     */
-    private class Shape(val lobes: Int, val depth: Float) {
-        fun radius(theta: Float) = (1f + depth * cos(lobes * theta)) / (1f + depth)
-    }
-
-    private val SOFT_BURST = Shape(10, 0.10f)
-    private val COOKIE_9 = Shape(9, 0.07f)
-    private val PENTAGON = Shape(5, 0.055f)
-    private val PILL = Shape(2, 0.16f)
-    private val SUNNY = Shape(8, 0.06f)
-    private val COOKIE_4 = Shape(4, 0.11f)
-    private val COOKIE_12 = Shape(12, 0.045f)
-
     /** The loading indicator's order, ending where it began so the last morph lands cleanly. */
-    private val SEQUENCE = listOf(SOFT_BURST, COOKIE_9, PENTAGON, PILL, SUNNY, COOKIE_4, SOFT_BURST)
+    private val SEQUENCE = listOf(CardShape.SOFT_BURST, CardShape.COOKIE_9, CardShape.PENTAGON,
+        CardShape.PILL, CardShape.SUNNY, CardShape.COOKIE_4, CardShape.SOFT_BURST)
 
     private const val OUTLINE_STEPS = 144
     private const val TWO_PI = (2 * PI).toFloat()
-
-    /** Writes the outline of [from] morphed [f] of the way to [to] into [path]. */
-    private fun shape(path: Path, cx: Float, cy: Float, r: Float, from: Shape, to: Shape, f: Float,
-        rotation: Float) {
-        path.rewind()
-        for (i in 0..OUTLINE_STEPS) {
-            val theta = i.toFloat() / OUTLINE_STEPS * TWO_PI
-            val a = from.radius(theta)
-            val radius = r * (a + (to.radius(theta) - a) * f)
-            val x = cx + radius * cos(theta + rotation)
-            val y = cy + radius * sin(theta + rotation)
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-        }
-        path.close()
-    }
 
     @SuppressLint("ViewConstructor")
     private class SplashView(context: Context, private val app: View?) : View(context) {
@@ -241,14 +210,14 @@ object StartupSplash {
             val fadeOut = 1f - seg(t, EXIT_START, EXIT_START + 240f)
             val spin = standard.getInterpolation(seg(t, 0f, SPIN_END))
 
-            // 4. The iris: a soft burst, turning, whose lobes round off into a circle as it opens.
+            // The iris: a soft burst, turning, whose lobes round off into a circle as it opens.
             canvas.save()
             if (exit > 0f) {
                 val reach = exit * hypot(max(cx, width - cx), max(cy, height - cy)) * 1.25f
                 path.rewind()
                 for (i in 0..OUTLINE_STEPS) {
                     val theta = i.toFloat() / OUTLINE_STEPS * TWO_PI
-                    val r = reach * (1f + (SOFT_BURST.radius(theta) - 1f) * (1f - exitP))
+                    val r = reach * (1f + (CardShape.SOFT_BURST.radius(theta) - 1f) * (1f - exitP))
                     val x = cx + r * cos(theta + exitP * 1.2f)
                     val y = cy + r * sin(theta + exitP * 1.2f)
                     if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
@@ -262,16 +231,17 @@ object StartupSplash {
             val accent = spring(seg(t, 120f, 1000f)) * fadeOut
             if (accent > 0f) {
                 fill.color = accentA
-                shape(path, width + 10 * dp, height - 60 * dp, 150 * dp * accent, COOKIE_4, COOKIE_4, 0f,
-                    -t / 2400f + 0.3f)
+                CardShape.outline(path, width + 10 * dp, height - 60 * dp, 150 * dp * accent,
+                    CardShape.COOKIE_4, CardShape.COOKIE_4, 0f, -t / 2400f + 0.3f, OUTLINE_STEPS)
                 canvas.drawPath(path, fill)
                 fill.color = accentB
-                shape(path, -20 * dp, 70 * dp, 120 * dp * accent, SUNNY, SUNNY, 0f, t / 2000f)
+                CardShape.outline(path, -20 * dp, 70 * dp, 120 * dp * accent,
+                    CardShape.SUNNY, CardShape.SUNNY, 0f, t / 2000f, OUTLINE_STEPS)
                 canvas.drawPath(path, fill)
             }
             canvas.restore()
 
-            // 1. Wavy progress ring: grows with the spin over a gapped track; the wave flattens to
+            // Wavy progress ring: grows with the spin over a gapped track; the wave flattens to
             // a clean line as it completes.
             val ringIn = spring(seg(t, 60f, 700f))
             val ringOut = 1f - seg(t, SPIN_END + 60f, SPIN_END + 300f)
@@ -302,28 +272,28 @@ object StartupSplash {
                 canvas.drawPath(path, stroke)
             }
 
-            // 2. Two cookie outlines ripple out as it lands, primary then tertiary.
+            // Two cookie outlines ripple out as it lands, primary then tertiary.
             for (i in 0..1) {
                 val p = seg(t, SPIN_END + i * 100f, SPIN_END + i * 100f + 400f)
                 if (p <= 0f || p >= 1f) continue
                 stroke.strokeWidth = (6f * (1f - p) + 1f) * dp
                 stroke.color = withAlpha(if (i == 0) primary else tertiary, 0.75f * (1f - p))
-                shape(path, cx, cy, 104 * dp * (1f + 0.6f * decelerate.getInterpolation(p)),
-                    COOKIE_12, COOKIE_12, 0f, p * 0.8f + i * 0.3f)
+                CardShape.outline(path, cx, cy, 104 * dp * (1f + 0.6f * decelerate.getInterpolation(p)),
+                    CardShape.COOKIE_12, CardShape.COOKIE_12, 0f, p * 0.8f + i * 0.3f, OUTLINE_STEPS)
                 canvas.drawPath(path, stroke)
             }
 
-            // 1-2. The container: morphs through the loading-indicator shapes as it turns, then
+            // The container: morphs through the loading-indicator shapes as it turns, then
             // springs into a 12-sided cookie as the spin lands.
             val grow = spring(seg(t, 0f, 900f))
             val pop = 0.1f * sin(PI.toFloat() * seg(t, SPIN_END - 40f, SPIN_END + 360f))
             val turns = 360f * TURNS * spin
             val settle = spring(seg(t, SPIN_END - 120f, SPIN_END + 450f))
-            val from: Shape
-            val to: Shape
+            val from: CardShape
+            val to: CardShape
             val f: Float
             if (settle > 0f) {
-                from = SOFT_BURST; to = COOKIE_12; f = min(1.15f, settle)
+                from = CardShape.SOFT_BURST; to = CardShape.COOKIE_12; f = min(1.15f, settle)
             } else {
                 val last = SEQUENCE.size - 1
                 val pos = min(last - 1e-4f, spin * last)
@@ -334,8 +304,8 @@ object StartupSplash {
             val enter = seg(t, 0f, 160f) * fadeOut
             if (enter > 0f) {
                 fill.color = withAlpha(primaryContainer, enter)
-                shape(path, cx, cy, containerRadius * (0.3f + 0.7f * grow + pop) * (1f + 0.5f * exit),
-                    from, to, f, Math.toRadians(turns * 0.35).toFloat())
+                CardShape.outline(path, cx, cy, containerRadius * (0.3f + 0.7f * grow + pop) * (1f + 0.5f * exit),
+                    from, to, f, Math.toRadians(turns * 0.35).toFloat(), OUTLINE_STEPS)
                 canvas.drawPath(path, fill)
             }
 
@@ -354,7 +324,7 @@ object StartupSplash {
             if (bloom > 0f) { color.alpha = (255 * markAlpha * bloom).toInt(); color.draw(canvas) }
             canvas.restore()
 
-            // 3. The name, letter by letter in heavy type; the version on a tonal pill.
+            // The name, letter by letter in heavy type; the version on a tonal pill.
             val textOut = 1f - seg(t, EXIT_START, EXIT_START + 200f)
             if (t > TITLE_START && textOut > 0f) {
                 val baseY = cy + ringRadius + 72 * dp

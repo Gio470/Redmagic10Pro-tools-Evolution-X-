@@ -51,8 +51,4 @@ object CrashLog {
         val file = File(context.filesDir, FILE)
         return if (file.exists()) file.readText().trim() else ""
     }
-
-    fun clear(context: Context) {
-        File(context.filesDir, FILE).delete()
-    }
 }

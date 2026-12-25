@@ -5,29 +5,27 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.view.Gravity
 import android.view.View
-import android.widget.LinearLayout
 import android.widget.TextView
 import com.elitedarkkaiser.redmagic.FanLedCycle
+import com.elitedarkkaiser.redmagic.LedColor
 import com.elitedarkkaiser.redmagic.state.LedState
 import com.elitedarkkaiser.redmagic.storage.AppPrefs
 import com.google.android.material.materialswitch.MaterialSwitch
 
 /** Six independent Hardware cards; each feature owns its master switch and preview. */
 object LightingTabUi {
-    data class Result(val view: LinearLayout, val lightCards: List<IconifyGrid.Item>)
-
-    fun create(activity: Activity, deps: LightingTabDeps): Result {
+    /** Adds the three automatic-lighting sections to the tab, and returns the lights' own cards. */
+    fun create(activity: Activity, deps: LightingTabDeps): List<IconifyGrid.Item> {
         val container = deps.scrollTabContainer()
         val m3 = M3(activity)
 
         // ---- The three automatic-lighting pages ----------------------------------------------
-        lateinit var gameMode: SwitchSection
-        val gameModeSwitch = switchFor(activity, deps.getGameModeEnabled()) { checked ->
-            deps.setGameModeEnabled(checked)
-            gameMode.setExpanded(checked)
+        lateinit var gameModeSwitch: MaterialSwitch
+        gameModeSwitch = switchFor(activity, deps.getGameModeEnabled()) { checked ->
+            deps.setGameModeEnabled(checked) { gameModeSwitch.isChecked = false }
         }
         val gameAppsLine = TextView(activity)
-        gameMode = m3.sectionWithSwitch(
+        val gameMode = m3.sectionWithSwitch(
             "Game Mode", gameModeSwitch,
             glyph = Icons.GAME_MODE,
             supporting = "Hardware settings while you play"
@@ -43,12 +41,11 @@ object LightingTabUi {
             addView(deps.gameModeEditor())
         }
 
-        lateinit var callLighting: SwitchSection
-        val callSwitch = switchFor(activity, deps.getCallLightingEnabled()) { checked ->
-            deps.setCallLightingEnabled(checked)
-            callLighting.setExpanded(checked)
+        lateinit var callSwitch: MaterialSwitch
+        callSwitch = switchFor(activity, deps.getCallLightingEnabled()) { checked ->
+            deps.setCallLightingEnabled(checked) { callSwitch.isChecked = false }
         }
-        callLighting = m3.sectionWithSwitch(
+        val callLighting = m3.sectionWithSwitch(
             "Call lighting", callSwitch,
             glyph = Icons.CALLS,
             supporting = "Lights for incoming and active calls"
@@ -65,23 +62,16 @@ object LightingTabUi {
             ))
         }
 
-        lateinit var chargingMode: SwitchSection
         val chargingSwitch = switchFor(activity, deps.getChargingLedEnabled()) { checked ->
             deps.setChargingLedEnabled(checked)
-            chargingMode.setExpanded(checked)
         }
-        chargingMode = m3.sectionWithSwitch(
+        val chargingMode = m3.sectionWithSwitch(
             "Charging", chargingSwitch,
             glyph = Icons.CHARGING,
             supporting = "Lights while plugged in"
         ).apply {
             addView(deps.chargingEditor())
         }
-
-        // Not animated: this is the state the pages open in.
-        gameMode.setExpanded(gameModeSwitch.isChecked, animate = false)
-        callLighting.setExpanded(callSwitch.isChecked, animate = false)
-        chargingMode.setExpanded(chargingSwitch.isChecked, animate = false)
 
         // Each automatic feature is a direct section, so SectionPages gives it its own card.
         listOf(gameMode, callLighting, chargingMode).forEach { container.addView(it) }
@@ -114,7 +104,7 @@ object LightingTabUi {
         )
         m3.connectRows(container)
         m3.tintWidgets(container)
-        return Result(container, lights)
+        return lights
     }
 
     /** "Breathe · Red", "Colour cycle", or "Off" -- what a light is set to, in a few words. */
@@ -127,6 +117,7 @@ object LightingTabUi {
         val color = when {
             fan && state.color == FanLedCycle.CYCLE_COLOR -> "Colour cycle"
             state.effect.startsWith("preset:") -> null
+            LedColor.isCustom(state.color) -> "Custom"
             else -> COLORS[state.color]
         }
         return listOfNotNull(effect, color).joinToString(" · ")
