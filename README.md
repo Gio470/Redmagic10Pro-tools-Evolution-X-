@@ -1,77 +1,113 @@
 # Redmagic Tools
 
-Root hardware and system control for the **RedMagic 10 Pro (NX789J)** on **Evolution X**, with extra
-tweaks on RedMagic OS.
-
-Controls the fan, LEDs, shoulder triggers, Magic Key and haptics through the phone's sysfs and
-`/proc` nodes as root.
+A root app for the **RedMagic 10 Pro (NX789J)**. It controls the fan, lights, shoulder triggers, Magic Key and
+more, on **Evolution X** and on RedMagic OS.
 
 <p align="center">
-  <img src="Screenshots/showcase.png" width="85%" alt="Redmagic Tools: Hardware, Home and Software screens" />
+  <img src="Screenshots/3d-phone.webp" width="100%" alt="The app's 3D phone in its five finishes: Shadow, Moonlight, Lightspeed, Dusk and Golden Saga" />
 </p>
 
-## Before you start
+<p align="center"><sub>The app's own 3D phone. Its fan and lights follow the real ones.</sub></p>
 
-The app writes to hardware nodes as root and is tested on one phone, the RedMagic 10 Pro. On other phones, or without root, only Home and Settings work. After an uninstall, a small root script (`/data/adb/service.d/redmagic_tools.sh`) undoes most of the app's changes and removes itself. It can be switched off in Settings > Backup and reset.
+<p align="center">
+  <b><a href="https://github.com/Gio470/Redmagic10Pro-tools-Evolution-X-/releases/latest">Download the latest version</a></b>
+  &nbsp;·&nbsp; <a href="CHANGELOG.md">What's new</a>
+</p>
+
+## What you need
+
+- A RedMagic 10 Pro (NX789J). On other phones, only Home and Settings work.
+- Root access.
+- LSPosed, only for the [LSPosed tweaks](#lsposed-tweaks).
+
+The app changes hardware settings as root and is tested only on the RedMagic 10 Pro. Use it at your own risk.
+
+## Install
+
+1. Download the APK from the [latest release](https://github.com/Gio470/Redmagic10Pro-tools-Evolution-X-/releases/latest) and install it.
+2. Open the app and follow the setup guide. Only root is required.
+
+**Updating:** install the new version over the old one. Your settings stay. If you have a version older than 2.2.0,
+uninstall it first, because the signing key changed. That deletes its settings.
+
+**Uninstalling:** a small root script (`/data/adb/service.d/redmagic_tools.sh`) undoes most of the app's changes and
+removes itself. You can switch it off in Settings > Backup and reset.
 
 ## Features
 
 ### Home
 
-- **Your phone**: a 3D model with its fan and lights as they are now, and a label on each part. Pick one of five finishes in Settings > 3D phone.
-- **Labels**: temperature, fan speed and level, what the Magic Key does, and the three lights. Set the fan and
-  switch the lights right there, or tap a label to open its page.
+- **Your phone** in 3D, with its fan and lights as they are now. Pick its finish in Settings > 3D phone.
+- **Labels** for the temperature, fan, Magic Key and lights. Set the fan and lights there, or tap a label to open
+  its page.
 - **Quick menu**: a round plus button for the lights, the fan, performance mode and Game Mode.
-- **System status**: shown when this isn't a RedMagic 10 Pro or root access is missing.
-- **Processor**: load, a graph of recent readings, and each CPU cluster's clock.
-- **Memory**: RAM and swap.
+- **Processor and memory**: load, a graph, CPU clocks, RAM and swap.
 
-### Hardware
+### Cooling and performance
 
-- **Fan**: on or off, speed 1 to 5, Quiet / Balanced / Turbo curves, temperature control, on in games, on while fast charging.
-- **Magic Key**: camera, Game Space, flashlight, vibrate, recorder, Performance mode or an app, by sliding it up or down.
-- **Triggers**: shoulder triggers as media and volume keys, with an optional tap-to-unlock.
-- **Game trigger mapping**: per-game L/R touch targets for portrait and landscape, with single touch, long press, rapid fire and drag aim. Place them in a floating glass menu over the game. Uses root touch, so it works on custom ROMs.
-- **Crosshair**: an aim mark over your games, or over every app, in eight shapes and colours, with size, thickness, opacity and position, and a floating button to hide it. To find it, open a game in Game trigger mapping, tap Place or Edit, and pick Crosshair in the floating menu.
-- **Haptics**: trigger feedback strength.
-- **Fan LED / Logo LED / Trigger LED**: ready or custom colours, animations and brightness, previewed live.
-- **Game Mode**: fan and LED settings applied while a chosen game is open.
-- **Call lighting**: LEDs for incoming and connected calls; can pause the fan.
-- **Charging**: fan, logo and trigger lights while plugged in.
+- **Fan**: on or off, speed 1 to 5, three presets (Quiet, Balanced, Turbo) or automatic by temperature. It can also
+  turn on in games and while fast charging.
 - **Performance mode**: Balanced, Performance, Extreme and Ultra, with a battery heat guard.
 - **Charge separation**: runs the phone from the charger with the battery idle, in games or always.
 
-### Software
+### Lights
 
-- **Ambient display**: tap to show, lift to show, and an always-on display schedule.
-- **Display density**: change screen density; reverts unless you confirm.
+- **Fan, logo and trigger lights**: ready or custom colours, animations and brightness, shown live on the 3D phone.
+- **Call lighting**: lights for incoming and connected calls. It can pause the fan.
+- **Charging**: lights while plugged in.
+
+### Gaming
+
+- **Game Mode**: fan and light settings for the games you choose.
+- **Game trigger mapping**: L and R press the screen where you want, per game, in portrait and landscape. Single
+  touch, long press, rapid fire and drag aim. You place them in a floating menu over the game.
+- **Crosshair**: an aim mark in eight shapes, over your games or every app. To find it, open a game in Game trigger
+  mapping, tap Place or Edit, and pick Crosshair in the floating menu.
+
+### Keys
+
+- **Magic Key**: camera, Game Space, flashlight, vibrate, recorder, Performance mode or an app.
+- **Triggers**: shoulder triggers as media and volume keys, with an option to work only after quick taps.
+- **Haptics**: how strong a trigger press feels.
+
+### Display and system
+
+- **Ambient display**: tap to show, lift to show, and an always-on schedule.
+- **Display density**: goes back by itself unless you confirm.
 - **Optimization**: Cache Cleaner and GMS Optimizer.
 
-### RedMagic OS
+### LSPosed tweaks
 
-Tweaks made as an LSPosed module. To use them, turn on Redmagic Tools in LSPosed and restart the phone. The tab is there only on RedMagic OS.
+Turn on Redmagic Tools in LSPosed, then restart the phone.
+
+| Tweak | What it does | Where |
+| --- | --- | --- |
+| Floating windows | Fixes and a limit for small windows | RedMagic OS only |
+| GameAssist | Tweaks for the game space | RedMagic OS only |
+| Volume Step Control | Changes the media volume by up to 10 levels per press | Any system |
+| Launcher recents | Hides a launcher's card in recents | Any system |
+
+On RedMagic OS they are in the RedMagic OS tab. On other systems the last two are in the Software tab.
 
 If you have Redmagic Control Center, turn it off in LSPosed or uninstall it. Both apps change the same things.
 
-- **Floating windows**: fixes and a limit for small windows.
-- **GameAssist**: tweaks for the game space.
-- **Volume Step Control**: media volume steps per press. On other systems it is under Software.
-- **Launcher recents**: hides a launcher's card in recents. On other systems it is under Software.
+### Notification and settings
 
-### Notification
+- **One notification** for everything that runs in the background, with quick controls. Choose them, or keep it up
+  all the time, in Settings > Quick controls.
+- **Backup and reset**: save your settings to a file, restore them, or turn everything off at once.
+- **Look and feel**: theme, colours, liquid glass, backgrounds, motion, sounds and vibration.
 
-- **One notification** for every feature that runs in the background, with quick controls for the fan, performance mode, lights and charge separation.
-- In a mapped game it also has Edit targets, and the crosshair can be hidden or turned off from it.
-- Choose its controls, or keep it up all the time, in Settings > Quick controls.
+## Build it yourself
 
-### Settings
+You need JDK 21 and the Android SDK, with platform 36, NDK 27.0.12077973 and CMake 3.22.1.
 
-- **Backup and reset**: save the settings to a file and restore them, turn everything off at once, and clean up after an uninstall.
+```sh
+./gradlew :app:assemblePreview
+```
 
-Theme, dynamic or custom colour, pure black, motion, edge blur, docked or floating navigation bar,
-liquid glass for the bar, buttons, sliders and menus with its playground, card blur, connected cards, coloured
-cards, background animations, interface sounds in eight styles, touch vibration, °C/°F,
-diagnostics, refresh intervals, the setup guide and an About page with credits.
+The APK is in `app/build/outputs/apk/preview`. Without your own signing key it is signed with Android's public test
+key, so it won't install over a downloaded release.
 
 ## Credits
 
@@ -93,10 +129,6 @@ diagnostics, refresh intervals, the setup guide and an About page with credits.
 - **Snapdragon name and logo**: on the chip plate of the 3D phone, as on the real one. They are Qualcomm's trademarks and are not under this project's licence.
 - **Android robot**: in the app icon. It is reproduced or modified from work created and shared by Google and used according to terms described in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).
 - **REDMAGIC logo and name**: on the 3D phone, as on the real one, in the app icon, and as the RedMagic OS tab's icon. They are REDMAGIC's trademarks and are not under this project's licence.
-
-## Changelog
-
-See [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 
